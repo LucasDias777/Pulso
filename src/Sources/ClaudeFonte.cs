@@ -274,11 +274,14 @@ namespace Pulso
             Estado.Avisar();
         }
 
-        // Pontos por hora na janela de 5h, pelo custo dos últimos 30 min
+        // Pontos por hora na janela do anel, pelo custo dos últimos 30 min (chamado sob Estado.Trava). É a de 5h; no Ultra,
+        // que não a tem, é a semana: com o k da sessão (que lá nunca é medido) o ritmo da semana saía 3,6x maior
         double? Ritmo()
         {
+            var j = Estado.Claude.Principal;
+            if (j == null || ModeloDa(j) != null) return null;   // janela de um modelo só: o custo dos 30 min é de todos
             double k;
-            lock (EstadoSalvo.Calibracao) if (!EstadoSalvo.Calibracao.TryGetValue("session", out k)) return null;
+            lock (EstadoSalvo.Calibracao) if (!EstadoSalvo.Calibracao.TryGetValue(j.Id, out k)) return null;
             double c = transcritos.CustoDesde(DateTime.UtcNow.AddMinutes(-30));
             return c > 0 ? k * c * 2 : (double?)null;
         }

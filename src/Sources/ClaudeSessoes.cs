@@ -8,7 +8,8 @@ namespace Pulso
 {
     // Lê os registros de sessão do Claude Code (~/.claude/projects/**/*.jsonl, subagentes inclusive).
     // Cada resposta do modelo é gravada na hora com o uso de tokens; daqui sai um índice de custo por minuto
-    // (dólares de API equivalentes, pelo preço de cada modelo), dos últimos 8 dias. Com ele:
+    // (dólares de API equivalentes, pelo preço de cada modelo, com o peso que o limite da assinatura dá a cada parte:
+    // ver Custo), dos últimos 8 dias. Com ele:
     //  - a calibração sai de duas leituras exatas: pontos que a janela subiu ÷ custo gasto aqui entre elas;
     //  - o medidor anda a cada resposta entre leituras exatas.
     // O índice e a posição lida de cada arquivo ficam em %APPDATA%\Pulso\custos.json: o atrasado
@@ -23,12 +24,12 @@ namespace Pulso
         readonly object trava = new object();
         readonly Dictionary<long, double> porMinuto = new Dictionary<long, double>();   // minuto Unix → custo
         // Cada bloco da mesma resposta repete o "usage"; conta uma vez, pelo maior valor visto
-        class Vista { public double Custo; public long[] Tokens; }
+        class Vista { public double Custo, Peso; public long[] Tokens; }
         readonly Dictionary<string, Vista> mensagens = new Dictionary<string, Vista>();
         readonly Queue<string> ordemMensagens = new Queue<string>();
         Dictionary<string, long> posicoesSalvas = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         bool mudouDesdeSalvar;
-        double custoAoVivo;                      // soma do custo das respostas recentes desde que o Pulso abriu
+        double custoAoVivo;                      // soma do custo (com o peso no limite) das respostas recentes desde que o Pulso abriu
         // O mesmo, por modelo (id do transcrito em minúsculas): a janela semanal de um modelo só anda com o custo dele
         readonly Dictionary<string, double> aoVivoPorModelo = new Dictionary<string, double>();
 
@@ -99,43 +100,47 @@ namespace Pulso
 
         void Somar(string chave, string modelo, IDictionary<string, object> uso, DateTime quando, bool recente, string pasta)
         {
-            double custo = Custo(modelo, uso);
+            double peso;
+            double custo = Custo(modelo, uso, out peso);
             if (custo <= 0 || quando < Consumo.InicioUtc) return;
             var tokens = Tokens(uso);
             lock (trava)
             {
                 Vista antes;
-                double delta;
+                double delta, deltaPeso;
                 var acrescimo = new long[Consumo.Campos];
                 bool nova = !mensagens.TryGetValue(chave, out antes);
                 if (!nova)
                 {
                     if (custo <= antes.Custo) return;
                     delta = custo - antes.Custo;
+                    deltaPeso = Math.Max(0, peso - antes.Peso);
                     for (int i = 0; i < Consumo.Campos; i++) { acrescimo[i] = Math.Max(0, tokens[i] - antes.Tokens[i]); tokens[i] = Math.Max(tokens[i], antes.Tokens[i]); }
                 }
                 else
                 {
                     delta = custo;
+                    deltaPeso = peso;
                     Array.Copy(tokens, acrescimo, Consumo.Campos);
                     ordemMensagens.Enqueue(chave);
                     if (ordemMensagens.Count > 4000) mensagens.Remove(ordemMensagens.Dequeue());
                 }
-                mensagens[chave] = new Vista { Custo = custo, Tokens = tokens };
+                mensagens[chave] = new Vista { Custo = custo, Peso = peso, Tokens = tokens };
                 Consumo.Claude.Registrar(quando, modelo, pasta, acrescimo, delta, delta, nova);
                 mudouDesdeSalvar = true;
                 if (quando < DateTime.UtcNow - Guardar) return;
                 long min = Tempo.UnixMs(quando) / 60000;
                 double v;
                 porMinuto.TryGetValue(min, out v);
-                porMinuto[min] = v + delta;
+                // O índice que move a estimativa leva o peso no limite; o livro e a fatia por projeto ficam em dólar puro
+                porMinuto[min] = v + deltaPeso;
                 if (recente)
                 {
-                    custoAoVivo += delta;
+                    custoAoVivo += deltaPeso;
                     string id = (modelo ?? "").ToLowerInvariant();
                     double c;
                     aoVivoPorModelo.TryGetValue(id, out c);
-                    aoVivoPorModelo[id] = c + delta;
+                    aoVivoPorModelo[id] = c + deltaPeso;
                 }
                 Projetos.Claude.Somar(quando, pasta, delta);
             }
@@ -146,7 +151,7 @@ namespace Pulso
             }
         }
 
-        // Custo das respostas gravadas neste computador desde que o Pulso abriu (só cresce): a diferença entre
+        // Custo (com o peso no limite) das respostas gravadas neste computador desde que o Pulso abriu (só cresce): a diferença entre
         // duas leituras exatas é o que foi gasto aqui entre elas, sem o atrasado e sem contar um minuto duas vezes
         public double CustoAoVivo { get { lock (trava) return custoAoVivo; } }
 
@@ -168,7 +173,7 @@ namespace Pulso
             return null;
         }
 
-        // Custo gasto a partir de um instante (resolução de 1 minuto)
+        // Custo (com o peso no limite) gasto a partir de um instante (resolução de 1 minuto)
         public double CustoDesde(DateTime inicioUtc)
         {
             long ini = Tempo.UnixMs(inicioUtc) / 60000;
@@ -256,9 +261,20 @@ namespace Pulso
             if (mudou) Estado.Avisar();
         }
 
-        // Custo em dólares de API equivalentes. Os limites da assinatura não são publicados em dólar,
-        // mas a proporção entre modelos segue o preço; a escala é calibrada contra as leituras exatas.
-        static double Custo(string modelo, IDictionary<string, object> uso)
+        // O limite da assinatura não anda na proporção do preço de API. Medido no Max 5x deste PC em 01–08/12/2026 (140
+        // calibrações da sessão, 530 pontos, US$694, Opus 5.5 e Fable 5.2 em dias só de um, só do outro e misturados): por
+        // dólar, a gravação de cache gasta 1,9x o que gastam a entrada, a saída e a leitura de cache do Opus (em 10/2026
+        // já tinha dado ~2,4x), e essas três no Fable gastam 3,1x; a gravação do Fable gasta o mesmo 1,9x. Com o dólar
+        // puro o k do dia ia de 0,0053 (só Opus) a 0,0122 (só Fable) e a previsão de um dia pelos outros errava 21%; com
+        // os dois pesos erra 3% na sessão e 4% na semana, e a semana do Fable sai 2,05x a geral (a regra oficial: metade
+        // da semana). Separar os seis pesos (modelo x entrada/saída, leitura, gravação) não melhorou. Sonnet e Haiku não
+        // têm medida: ficam como o Opus. No Max a sessão recalibrava a cada ~20 min e escondia a diferença; no Ultra, só
+        // com as semanas, trocar de modelo deixava a estimativa até 2,2x errada por horas
+        const double PesoGravacao = 1.9, PesoFable = 3.1;
+
+        // Custo em dólares de API equivalentes (relatórios) e, em 'peso', o mesmo custo com o peso de cada parte no
+        // limite da assinatura (estimativa): a escala é calibrada contra as leituras exatas.
+        static double Custo(string modelo, IDictionary<string, object> uso, out double peso)
         {
             double inp = Json.Num(uso, "input_tokens") ?? 0;
             double outp = Json.Num(uso, "output_tokens") ?? 0;
@@ -269,7 +285,10 @@ namespace Pulso
             double entrada, saida, leitura;
             // O tamanho do prompt conta toda a entrada do pedido, cache lido e gravado inclusive (faixa do Haiku 5.5)
             Precos(modelo ?? "", inp + lido + criado5 + criado1h, out entrada, out saida, out leitura);
-            return (inp * entrada + outp * saida + lido * leitura + criado5 * entrada * 1.25 + criado1h * entrada * 2) / 1e6;
+            double semGravar = (inp * entrada + outp * saida + lido * leitura) / 1e6, gravar = (criado5 * entrada * 1.25 + criado1h * entrada * 2) / 1e6;
+            string m = (modelo ?? "").ToLowerInvariant();
+            peso = semGravar * (m.Contains("fable") || m.Contains("mythos") ? PesoFable : 1) + gravar * PesoGravacao;
+            return semGravar + gravar;
         }
 
         // Na ordem de Consumo.NomesCampos; o raciocínio (thinking) já vem somado na saída

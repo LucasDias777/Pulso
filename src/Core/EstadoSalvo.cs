@@ -12,8 +12,10 @@ namespace Pulso
         public static DateTime ClaudeEsperaAte = DateTime.MinValue;
         public static readonly Dictionary<string, double> Calibracao = new Dictionary<string, double>();
         // 2: calibração entre leituras exatas. A de antes (desde o início da janela) pode ter sido inflada por uso
-        // feito em outro computador, então é descartada e refeita nas próximas leituras
-        const int VersaoCalibracao = 2;
+        // feito em outro computador, então é descartada e refeita nas próximas leituras. 3: o custo passou a levar o peso
+        // de cada parte no limite (ClaudeSessoes.Custo); o k de antes, por dólar puro, mudava com o modelo usado: sai
+        // junto com os guardados de outros planos e tudo recomeça do ponto de partida do plano
+        const int VersaoCalibracao = 3;
         // Resumo (SHA-256) da conta e do plano do Claude Code donos das leituras e da calibração
         public static string ClaudeConta;
         public static string ClaudePlano;   // "pro", "max_5x", "max_20x"; nulo fora deles (Team, Enterprise…)
@@ -22,19 +24,23 @@ namespace Pulso
         static readonly Dictionary<string, Dictionary<string, double>> calibracaoGuardada = new Dictionary<string, Dictionary<string, double>>();
         // Janelas cujo k ainda é o ponto de partida do plano, não uma medida (sob a trava de Calibracao)
         public static readonly HashSet<string> Provisoria = new HashSet<string>();
-        // Ponto de partida do k até a primeira calibração da janela, medido neste PC pelo log: Max 5x em 14–22/10 (505 pontos
-        // com US$907 na sessão, 68 com US$898 na semana; semana do Fable em 15/10) e Pro em 20 e 23/10 (92 pontos com US$39,89
-        // na sessão; a semana pela mesma proporção, 4,1x a do Max 5x). O Pro deu 4,1x e não os 5x oficiais porque o medidor
-        // da Anthropic pesa a escrita de cache ~2,4x o preço (no Max o k sobe de 0,0048 a 0,0064 com a escrita de 13% a 40%)
-        // e as horas do Pro tiveram menos escrita (11% contra 25%); descontado isso, Pro/Max 5x = 4,9x. Max 20x sem medida:
-        // Max 5x ÷ 4 (0,00139) e Pro ÷ 20 corrigido para o uso do Max (0,00135) concordam. O Max 20x virou Ultra no fim de
-        // 10/2026: 10x a semana do Pro (o dobro do Max 5x), com a semana do Fable até metade dela e sem limite de 5h na conta
-        // verificada (a sessão fica só para a conta ainda não verificada). Sem medida: as duas semanas = Max 5x ÷ 2
+        // Ponto de partida do k até a primeira calibração da janela, por dólar com o peso no limite (ClaudeSessoes.Custo),
+        // medido neste PC. Max 5x: ajuste de 01–08/12/2026 (sessão 530 pontos, semana 66, semana do Fable 77); confere com
+        // 14–22/10 (0,0056 por dólar puro com 25% de gravação = 0,0046). Pro: 92 pontos com US$39,89 em 20 e 23/10, 11% de
+        // gravação (0,0231 por dólar puro); a semana pela proporção da sessão, 4,8x a do Max 5x (os 5x oficiais). O Max
+        // 20x virou Ultra no fim de 10/2026, sem limite de 5h na conta verificada: a sessão, que só a conta ainda não
+        // verificada tem, segue sem medida (Max 5x ÷ 4). As duas semanas do Ultra: ver na linha dele
         static readonly Dictionary<string, Dictionary<string, double>> PartidaPorPlano = new Dictionary<string, Dictionary<string, double>>
         {
-            { "pro", new Dictionary<string, double> { { "session", 0.0231 }, { "weekly_all", 0.0031 } } },
-            { "max_5x", new Dictionary<string, double> { { "session", 0.0056 }, { "weekly_all", 0.00076 }, { "weekly_scoped", 0.0035 } } },
-            { "max_20x", new Dictionary<string, double> { { "session", 0.00137 }, { "weekly_all", 0.00038 }, { "weekly_scoped", 0.00175 } } },
+            { "pro", new Dictionary<string, double> { { "session", 0.021 }, { "weekly_all", 0.0029 } } },
+            { "max_5x", new Dictionary<string, double> { { "session", 0.0044 }, { "weekly_all", 0.00061 }, { "weekly_scoped", 0.00125 } } },
+            // Ultra: primeira medida real, em 08/12/2026, do zero da semana no dia do upgrade (só Fable 5.2, só este PC). Em
+            // US$58 de custo com peso (US$23 puros) a semana do Fable passou por 2, 3 e 4 pontos e a geral por 1 e 2, com o
+            // começo adiantado (uso que não aparece nos transcritos): pelo intervalo entre os pontos, a do Fable dá
+            // 0,00063 a 0,00087, e a geral fica na metade dela (a regra oficial, medida no Max 5x).
+            // É 1,5x a semana do Max 5x, não o dobro que se supunha. Poucos pontos: a calibração do próprio Pulso acerta
+            // nas primeiras horas de uso
+            { "max_20x", new Dictionary<string, double> { { "session", 0.0011 }, { "weekly_all", 0.0004 }, { "weekly_scoped", 0.0008 } } },
         };
         static readonly object trava = new object();
         static DateTime ultimaGravacao = DateTime.MinValue;
@@ -48,8 +54,9 @@ namespace Pulso
                 if (!File.Exists(Caminhos.Estado)) return;
                 var o = Json.Parse(File.ReadAllText(Caminhos.Estado));
                 ClaudeEsperaAte = Json.Data(o, "claudeEsperaAte") ?? DateTime.MinValue;
+                bool calibracaoAtual = (Json.Num(o, "calibracaoVersao") ?? 1) >= VersaoCalibracao;
                 var cal = Json.Obj(o, "calibracao");
-                if (cal != null && (Json.Num(o, "calibracaoVersao") ?? 1) >= VersaoCalibracao)
+                if (cal != null && calibracaoAtual)
                     foreach (var kv in cal)
                     {
                         double? v = Json.Num(cal, kv.Key);
@@ -57,7 +64,7 @@ namespace Pulso
                     }
                 ClaudeConta = Json.Str(o, "claudeConta");
                 ClaudePlano = Json.Str(o, "claudePlano");
-                var guardada = Json.Obj(o, "calibracaoGuardada");
+                var guardada = calibracaoAtual ? Json.Obj(o, "calibracaoGuardada") : null;
                 if (guardada != null)
                     foreach (var plano in guardada)
                     {
