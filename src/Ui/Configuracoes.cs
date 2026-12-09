@@ -727,6 +727,7 @@ namespace Pulso
         {
             public string Provedor, Nome, Detalhe; public bool Ligado; public Ctl Chave;
             public List<KeyValuePair<string, Ctl>> Subs = new List<KeyValuePair<string, Ctl>>();
+            public Dictionary<string, string> AjudaDasSubs = new Dictionary<string, string>();   // sub-opção → explicação, no "?" dela
             float AlturaDetalhe(Configuracoes j, float w) { return Detalhe == null ? 0 : j.E(4) + Tx.Paragrafo(null, j.peq, Detalhe, Color.Empty, Color.Empty, 0, 0, w - j.E(24) - j.E(26)); }
             public override float Altura(Configuracoes j, float w)
             {
@@ -755,7 +756,11 @@ namespace Pulso
                     yy += j.E(8);
                     var ts = s.Value.Tamanho(j);
                     float hs = Math.Max(j.ctl.Linha, ts.Height);
-                    Tx.Linha(g, j.ctl, s.Key, j.c.Text, j.c.Group, x + j.E(12) + j.E(26), yy + (hs - j.ctl.Linha) / 2, Tx.Alinhar.Esquerda, w - j.E(24) - j.E(26) - ts.Width - j.E(12));
+                    string ajudaDaSub;
+                    AjudaDasSubs.TryGetValue(s.Key, out ajudaDaSub);
+                    float largSub = w - j.E(24) - j.E(26) - ts.Width - j.E(12) - (ajudaDaSub != null ? j.LarguraDaAjuda : 0);
+                    Tx.Linha(g, j.ctl, s.Key, j.c.Text, j.c.Group, x + j.E(12) + j.E(26), yy + (hs - j.ctl.Linha) / 2, Tx.Alinhar.Esquerda, largSub);
+                    if (ajudaDaSub != null) j.DesenharAjuda(g, x + j.E(12) + j.E(26) + Math.Min(largSub, Tx.Largura(j.ctl, s.Key)) + j.E(8), yy + hs / 2, ajudaDaSub, j.c.Group);
                     s.Value.Desenhar(j, g, new RectangleF(x + w - j.E(12) - ts.Width, yy + (hs - ts.Height) / 2, ts.Width, ts.Height), j.c.Group);
                     yy += hs;
                 }
@@ -1053,9 +1058,10 @@ namespace Pulso
                     };
                     conta.Subs.Add(new KeyValuePair<string, Ctl>("Estimativa ao vivo".T(), NovaChave("estimativa", cfg.Estimativa, v => cfg.Estimativa = v)));
                     conta.Subs.Add(new KeyValuePair<string, Ctl>("Barra de status do Claude Code".T(), barra));
-                    conta.Ajuda = "Estimativa ao vivo: o anel anda a cada resposta, sem esperar o servidor (o número aparece com “~”).".T() + " " +
-                        (deOutro ? "Barra de status: o Claude Code já usa outra barra, e o Pulso não a substitui.".T() :
-                         "Barra de status: quando você usa o Claude Code no terminal, o número exato chega a cada resposta.".T());
+                    // Cada opção com o seu "?" (pedido do dono, 09/12/2026): um só, no nome Claude, juntava as duas explicações
+                    conta.AjudaDasSubs["Estimativa ao vivo".T()] = "Estimativa ao vivo: o anel anda a cada resposta, sem esperar o servidor (o número aparece com “~”).".T();
+                    conta.AjudaDasSubs["Barra de status do Claude Code".T()] = deOutro ? "Barra de status: o Claude Code já usa outra barra, e o Pulso não a substitui.".T()
+                        : "Barra de status: quando você usa o Claude Code no terminal, o número exato chega a cada resposta.".T();
                 }
                 else if (info.Id == "gemini" && ligado)
                 {
