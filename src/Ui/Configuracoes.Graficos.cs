@@ -640,7 +640,7 @@ namespace Pulso
             // cada período; no "?" fica só o que as cores não dizem
             string nota = hoje ? "Hoje conta até agora; ontem aparece inteiro.".T()
                 : parcial ? "No período em curso, a comparação vai até o mesmo ponto do anterior.".T() : null;
-            var legenda = new LegendaDePeriodos { Cores = cmp.Ordem().Select(i => series[i].Cor).Distinct().Take(3).ToList(), Agora = cmp.NomeAgora, Antes = cmp.NomeAntes };
+            var legenda = new LegendaDePeriodos { Cores = cmp.Ordem().Select(i => series[i].Cor).Distinct().Take(2).ToList(), Agora = cmp.NomeAgora, Antes = cmp.NomeAntes };
             return BA("Contra o período anterior".T(), nota, cmp, legenda);
         }
 
@@ -1007,24 +1007,43 @@ namespace Pulso
             }
         }
 
-        // Legenda do "Contra o período anterior", no mesmo desenho das outras legendas (quadradinho de 10 px + nome): os
-        // quadradinhos das cores das séries, lado a lado, com o nome do período escolhido, e o cinza com o do anterior.
-        // (A primeira versão era uma barrinha grossa de duas cores e uma fina cinza; o dono achou ruim, 09/12/2026.)
+        // Legenda do "Contra o período anterior": cada barra desenhada como ela é no gráfico (a grossa, nas cores das
+        // séries, e a fina cinza) e, ao lado, o papel dela em palavras e o nome do período: "Escolhido Seg 7" e
+        // "Anterior Dom 6". (As duas primeiras versões, só com a barrinha de duas cores e depois com quadradinhos de
+        // cor, o dono achou ruins em 09/12/2026: não diziam qual período era qual.)
         class LegendaDePeriodos : Linha
         {
             public List<Color> Cores; public string Agora, Antes;
-            public override float Altura(Configuracoes j, float w) { return j.E(10) + j.peq.Linha + j.E(10); }
+            float LarguraDoItem(Configuracoes j, string papel, string nome) { return j.E(22) + j.E(8) + Tx.Largura(j.peq, papel) + j.E(6) + Tx.Largura(j.peq, nome); }
+            bool EmDuasLinhas(Configuracoes j, float w)
+            {
+                return LarguraDoItem(j, "Escolhido".T(), Agora) + j.E(24) + LarguraDoItem(j, "Anterior".T(), Antes) > w - j.E(24);
+            }
+            public override float Altura(Configuracoes j, float w) { return j.E(10) + j.peq.Linha + (EmDuasLinhas(j, w) ? j.E(5) + j.peq.Linha : 0) + j.E(10); }
+            void Item(Configuracoes j, Graphics g, float x, float y, float limite, float espessura, List<Color> cores, string papel, string nome)
+            {
+                var r = new RectangleF(x, y + (j.peq.Linha - espessura) / 2, j.E(22), espessura);
+                if (cores.Count == 1) j.Preencher(g, r, espessura / 2, cores[0]);
+                else
+                    using (var p = Arred(r, espessura / 2))
+                    using (var b = new LinearGradientBrush(new PointF(r.X - 1, r.Y), new PointF(r.Right + 1, r.Y), cores[0], cores[cores.Count - 1]))
+                    {
+                        b.InterpolationColors = new ColorBlend { Colors = cores.ToArray(), Positions = cores.Select((c, k) => (float)k / (cores.Count - 1)).ToArray() };
+                        g.FillPath(b, p);
+                    }
+                float xt = r.Right + j.E(8);
+                Tx.Linha(g, j.peq, papel, Sobre(j.c.Text2, j.c.Group), j.c.Group, xt, y, Tx.Alinhar.Esquerda, 0);
+                xt += Tx.Largura(j.peq, papel) + j.E(6);
+                Tx.Linha(g, j.peq, nome, j.c.Text, j.c.Group, xt, y, Tx.Alinhar.Esquerda, limite - xt);
+            }
             public override void Desenhar(Configuracoes j, Graphics g, float x, float y, float w, float h)
             {
-                float xx = x + j.E(12), yy = y + j.E(10), q = j.E(10), topo = yy + (j.peq.Linha - q) / 2;
-                var tinta = Sobre(j.c.Text2, j.c.Group);
+                float xx = x + j.E(12), yy = y + j.E(10), limite = x + w - j.E(12);
                 var cores = Cores.Count > 0 ? Cores : new List<Color> { j.c.Accent };
-                foreach (var cor in cores) { j.Preencher(g, new RectangleF(xx, topo, q, q), j.E(2.5f), cor); xx += q + j.E(3); }
-                xx += j.E(3);
-                Tx.Linha(g, j.peq, Agora, tinta, j.c.Group, xx, yy, Tx.Alinhar.Esquerda, 0);
-                xx += Tx.Largura(j.peq, Agora) + j.E(16);
-                j.Preencher(g, new RectangleF(xx, topo, q, q), j.E(2.5f), CorOutros(j.Escuro));
-                Tx.Linha(g, j.peq, Antes, tinta, j.c.Group, xx + j.E(16), yy, Tx.Alinhar.Esquerda, x + w - j.E(12) - (xx + j.E(16)));
+                Item(j, g, xx, yy, limite, j.E(6), cores, "Escolhido".T(), Agora);
+                if (EmDuasLinhas(j, w)) yy += j.peq.Linha + j.E(5);
+                else xx += LarguraDoItem(j, "Escolhido".T(), Agora) + j.E(24);
+                Item(j, g, xx, yy, limite, j.E(3), new List<Color> { CorOutros(j.Escuro) }, "Anterior".T(), Antes);
             }
         }
 

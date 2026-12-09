@@ -41,6 +41,8 @@ namespace Pulso
             { "{0}: 100% dos tokens deste período.", "{0}: 100% of this period's tokens.", "{0}: 100% de los tokens de este período." },
             { "Contra o período anterior", "Vs. the previous period", "Frente al período anterior" },
             { "novo", "new", "nuevo" },
+            { "Escolhido", "Selected", "Elegido" },
+            { "Anterior", "Previous", "Anterior" },
             { "Hoje conta até agora; ontem aparece inteiro.", "Today counts up to now; yesterday shows the whole day.", "Hoy cuenta hasta ahora; ayer aparece completo." },
             { "Planilha (CSV)", "Spreadsheet (CSV)", "Hoja de cálculo (CSV)" },
             { "Os números deste período, para abrir no Excel.", "This period's numbers, to open in Excel.", "Los números de este período, para abrir en Excel." },
