@@ -11,6 +11,7 @@ namespace Pulso
             {
                 { "glm", new Glm() }, { "opencode", new OpenCode() }, { "cursor", new Cursor() },
                 { "grok", new Grok() }, { "copilot", new Copilot() }, { "gemini", new Antigravity() },
+                { "anthropic-api", new ApiAnthropic() },
             };
         }
     }

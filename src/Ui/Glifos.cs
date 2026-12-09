@@ -27,7 +27,8 @@ namespace Pulso
 
         static GraphicsPath Base(string provedor)
         {
-            if (provedor == "claude") return Svg.Interpretar(Claude);
+            // A API Anthropic usa a mesma marca do Claude (pedido do dono, 21/11/2026).
+            if (provedor == "claude" || provedor == "anthropic-api") return Svg.Interpretar(Claude);
             if (provedor == "codex") return Svg.Interpretar(OpenAI);
             string d;
             if (Outros.TryGetValue(provedor, out d)) return Svg.Interpretar(d);

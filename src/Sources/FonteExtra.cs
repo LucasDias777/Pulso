@@ -45,11 +45,17 @@ namespace Pulso
 
         protected virtual TimeSpan Intervalo { get { return TimeSpan.FromMinutes(5); } }
 
+        // Projeção de "esgota por volta de" pelo ritmo da janela principal; desligada onde o gasto anda aos saltos
+        protected virtual bool ComRitmo { get { return true; } }
+
         // Nulo = presente; senão, o motivo ("não instalado", "sem login"…)
         protected abstract string Detectar();
         protected abstract Leitura Consultar();
 
         public void Iniciar() { relogio = new Timer(delegate { Tique(); }, null, 1500, 15000); }
+
+        // Pede a leitura nesta mesma volta (chamado de dentro do Detectar, que roda antes da consulta)
+        protected void LerAgora() { proxima = DateTime.MinValue; }
 
         public void Atualizar()
         {
@@ -93,7 +99,7 @@ namespace Pulso
                         p.Erro = null;
                         p.Confirmado = DateTime.UtcNow;
                         var principal = p.Principal;
-                        p.RitmoHora = principal != null && !principal.Contagem.HasValue ? Ritmo.Registrar(Id, DateTime.UtcNow, principal.Usado) : null;
+                        p.RitmoHora = ComRitmo && principal != null && !principal.Contagem.HasValue ? Ritmo.Registrar(Id, DateTime.UtcNow, principal.Usado) : null;
                     }
                     Estado.Avisar();
                     EstadoSalvo.Gravar();

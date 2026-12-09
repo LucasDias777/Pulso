@@ -15,6 +15,7 @@ namespace Pulso
         {
             new InfoProvedor { Id = "claude", Nome = "Claude", UrlUso = "https://claude.ai/settings/usage" },
             new InfoProvedor { Id = "codex", Nome = "Codex", UrlUso = "https://chatgpt.com/codex/settings/usage" },
+            new InfoProvedor { Id = "anthropic-api", Nome = "API Anthropic", UrlUso = "https://platform.claude.com/settings/billing" },
             new InfoProvedor { Id = "glm", Nome = "z.ai", UrlUso = "https://z.ai/manage-apikey/subscription" },
             new InfoProvedor { Id = "opencode", Nome = "OpenCode", UrlUso = "https://opencode.ai" },
             new InfoProvedor { Id = "cursor", Nome = "Cursor", UrlUso = "https://cursor.com/dashboard?tab=usage" },

@@ -31,7 +31,7 @@
 <p>
   <img alt="Windows 10 e 11" src="https://img.shields.io/badge/Windows-10_|_11-0078D4?style=for-the-badge" />
   <img alt=".NET Framework 4.8" src="https://img.shields.io/badge/.NET_Framework-4.8-512BD4?style=for-the-badge" />
-  <img alt="Versão 1.6.6" src="https://img.shields.io/badge/Vers%C3%A3o-1.6.6-00c46a?style=for-the-badge" />
+  <img alt="Versão 1.7" src="https://img.shields.io/badge/Vers%C3%A3o-1.7-00c46a?style=for-the-badge" />
 </p>
 
 <br/>
@@ -108,6 +108,21 @@ Claude e Codex vêm ligados. Os outros aparecem na aba **Contas** e só ganham a
 | **z.ai (GLM)** | Chave da API e o endpoint de cota da z.ai |
 | **OpenCode** | Login do OpenCode e a API de uso do opencode.ai |
 | **Antigravity** | Servidor local do Antigravity quando ele está aberto, ou o login guardado no Gerenciador de Credenciais do Windows; sem cota publicada, mostra a contagem de pedidos do dia |
+| **API Anthropic (créditos)** | O registro que o atalho `claude-credito` faz do custo de cada tarefa paga pela chave da API, somado no ciclo do crédito. A conta individual não tem consulta de saldo, então o número é o que foi gasto por este computador |
+
+### Créditos de API da Anthropic
+
+Os planos Max e Ultra dão um crédito mensal de API, que o Claude Code interativo não usa. Para gastá-lo e ver o quanto já foi, ponha a chave em **Configurações › Contas › API Anthropic › Configurar…**. Ao salvar, o Pulso:
+
+1. Confere a chave com a Anthropic pela lista de modelos, que não custa nada.
+2. Guarda a chave cifrada pelo Windows (DPAPI), só para o seu usuário, em `~/.claude-credito/chave.bin`.
+3. Instala o atalho `~/.local/bin/claude-credito.ps1`, com um `claude-credito.cmd` ao lado, e o mantém atualizado.
+4. Grava o dia em que o crédito renova e, se você informar, o valor. Sem valor, vale o do plano (Max US$ 100, Ultra US$ 200).
+5. Liga o anel da API, que anima enquanto uma tarefa roda.
+
+O atalho roda o Claude Code sem interação, pagando pela chave: `claude-credito "revise este arquivo" -Custo`. Ele só lê arquivos, a não ser com `-PodeEditar`, e para sozinho ao passar do teto (`-Teto`, US$ 5 por padrão). As tarefas dele ficam fora da conta da assinatura no anel do Claude e nos Relatórios. Na mesma janela você troca a chave quando ela for revogada, ou a remove.
+
+Quem já usava o atalho com a chave num arquivo de texto (`~/.secrets/anthropic.key`) vê o botão **Proteger a chave…**, que a move para o cofre e apaga o arquivo. Para deixar a chave onde está e o Pulso parar de oferecer a mudança, feche o Pulso e ponha `"chaveDaApiNoArquivo": true` no `%APPDATA%\Pulso\config.json`: a conta passa a contar como configurada e o atalho que você já usa não é trocado.
 
 ## Como a leitura funciona
 
@@ -170,9 +185,10 @@ O Pulso não usa nenhum pacote externo: tudo vem do próprio Windows e do .NET F
 
 | Ponto | Como o Pulso trata |
 |---|---|
-| **Credenciais** | Lê só os logins que cada ferramenta já mantém no seu usuário, em memória e na hora da consulta. Nada é gravado, copiado ou enviado para outro lugar além do servidor oficial de cada uma |
+| **Credenciais** | Lê só os logins que cada ferramenta já mantém no seu usuário, em memória e na hora da consulta. Nada é gravado, copiado ou enviado para outro lugar além do servidor oficial de cada uma. A única exceção é a chave da API da Anthropic, e só se você a puser |
+| **Chave da API (opcional)** | Digitada num campo de senha em Configurações › Contas. Fica em `~/.claude-credito/chave.bin`, cifrada pelo Windows (DPAPI) para o seu usuário: não abre em outra conta nem em outro computador. Não aparece na tela, no log nem nos arquivos do Pulso, e só é enviada à Anthropic. Dá para trocar e remover na mesma janela, e desinstalar apagando as configurações remove a chave |
 | **Token vencido** | Um token do Claude vencido nunca é enviado; o Pulso espera o Claude Code renová-lo |
-| **O que fica salvo** | Só `%APPDATA%\Pulso`: suas escolhas, as últimas leituras, o uso por minuto e por projeto, o livro de consumo (tokens por dia, modelo e nome da pasta do projeto, e o total de cada hora, nunca o conteúdo das conversas) e o log. Nenhuma credencial |
+| **O que fica salvo** | Só `%APPDATA%\Pulso`: suas escolhas, as últimas leituras, o uso por minuto e por projeto, o livro de consumo (tokens por dia, modelo e nome da pasta do projeto, e o total de cada hora, nunca o conteúdo das conversas) e o log. Nenhuma credencial. Quem usa os créditos de API tem também `~/.claude-credito`, com a chave cifrada, o ciclo do crédito e o registro do custo de cada tarefa |
 | **Atualização** | Consulta as Releases públicas deste repositório, sem login; o Pulso não guarda senha nem token do GitHub. O exe baixado só substitui o instalado se o tamanho e o SHA-256 conferirem com os publicados |
 | **Barra de status (opcional)** | Ligada só nas Configurações: grava uma linha no `~/.claude/settings.json`, com backup, e desligar remove a linha |
 | **Limites (opcional)** | Ligados só nas Configurações › Limites: gravam o hook do Pulso no `~/.claude/settings.json` e no `~/.codex/hooks.json`, com backup, e desligar devolve o arquivo como era. O hook só lê o % que o Pulso já calculou; com o Pulso fechado, ele deixa tudo passar. Fora isso e a barra de status, nada é instalado no Claude Code nem no Codex |
@@ -200,7 +216,7 @@ Pulso/
 │   ├── Core/           # Configurações, modelo, ritmo, avisos, idiomas, instalação, atualização e integrações
 │   ├── Sources/        # De onde vêm os números: Claude, Codex e os outros provedores
 │   └── Ui/             # O que aparece na tela: cápsula, cartões, Configurações, bandeja e texto
-├── assets/pulso.ico    # Ícone do app (gerado por tools/gerar-icone.ps1)
+├── assets/             # Ícone do app (gerado por tools/gerar-icone.ps1) e o atalho claude-credito, embutido no exe
 ├── docs/imagens/       # Imagens deste README
 ├── app.manifest        # DPI por monitor e controles visuais do Windows
 ├── build.cmd           # Compila o bin\Pulso.exe
@@ -261,7 +277,7 @@ Por Configurações › Aplicativos do Windows, como qualquer app, ou pelo botã
 
 | Aba | O que dá para ajustar |
 |---|---|
-| **Contas** | Quais provedores têm anel, a estimativa ao vivo do Claude e a barra de status do Claude Code. Mostra o plano e a origem da última leitura de cada um |
+| **Contas** | Quais provedores têm anel, a estimativa ao vivo do Claude, a barra de status do Claude Code e a chave e o ciclo dos créditos de API da Anthropic. Mostra o plano e a origem da última leitura de cada um |
 | **Aparência** | Exibição, cápsula adaptável, tamanho (o Pequeno encolhe só a cápsula e os anéis; o texto dos cartões fica como no Médio), tema, anel semanal, ritmo do dia no Claude, consumo por projeto, borda, monitor, arrastável e os limites de cor |
 | **Geral** | Idioma, abrir com o Windows, atalho global, cada tipo de aviso e o som, atualizações, pasta de dados e desinstalar |
 | **Relatórios** | O consumo do dia, da semana ou do mês (‹ › volta aos anteriores e **Escolher…** lista os últimos com o total de cada um), filtrado por provedor: resumo, gráfico por hora no dia e por dia na semana e no mês (clicar num dia abre as horas dele) e a fatia de cada provedor, modelo e projeto, com o nome legível do modelo. **Salvar CSV…** abre direto no Excel; **Abrir no navegador** mostra o relatório completo em HTML |

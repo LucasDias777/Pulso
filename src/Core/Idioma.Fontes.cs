@@ -83,6 +83,15 @@ namespace Pulso
             { "Ilimitado no plano {0}; nada para medir", "Unlimited on the {0} plan; nothing to measure", "Ilimitado en el plan {0}; nada que medir" },
             { "O plano {0} ainda não tem nada para medir", "The {0} plan has nothing to measure yet", "El plan {0} aún no tiene nada que medir" },
             { "O monitor do z.ai recusou o pedido ({0})", "The z.ai monitor rejected the request ({0})", "El monitor de z.ai rechazó la solicitud ({0})" },
+
+            // API Anthropic (créditos de API, lidos do registro do atalho claude-credito)
+            { "sem chave configurada", "no key set up", "sin clave configurada" },
+            { "tarefa pela API", "API task", "tarea por la API" },
+            { "Créditos de API", "API credits", "Créditos de API" },
+            { "US$ {0:N2} de US$ {1:N0} · 1 tarefa", "US$ {0:N2} of US$ {1:N0} · 1 task", "US$ {0:N2} de US$ {1:N0} · 1 tarea" },
+            { "US$ {0:N2} de US$ {1:N0} · {2} tarefas", "US$ {0:N2} of US$ {1:N0} · {2} tasks", "US$ {0:N2} de US$ {1:N0} · {2} tareas" },
+            { "tarefa em andamento", "task in progress", "tarea en curso" },
+            { "Registro do claude-credito sem as colunas esperadas", "The claude-credito log is missing the expected columns", "El registro de claude-credito no tiene las columnas esperadas" },
         };
     }
 }

@@ -1063,6 +1063,17 @@ namespace Pulso
                     conta.AjudaDasSubs["Barra de status do Claude Code".T()] = deOutro ? "Barra de status: o Claude Code já usa outra barra, e o Pulso não a substitui.".T()
                         : "Barra de status: quando você usa o Claude Code no terminal, o número exato chega a cada resposta.".T();
                 }
+                else if (info.Id == "anthropic-api")
+                {
+                    // A chave vai e volta por uma janela própria, com campo de senha: nada dela é desenhado aqui
+                    bool temChave = CofreDaApi.Tem, antiga = CofreDaApi.TemAntiga, mantida = CofreDaApi.MantidaNoArquivo;
+                    string rotulo = "Chave e crédito".T();
+                    conta.Subs.Add(new KeyValuePair<string, Ctl>(rotulo, NovoBotao("api-chave", temChave || mantida ? "Alterar…".T() : antiga ? "Proteger a chave…".T() : "Configurar…".T(), AbrirChaveDaApi)));
+                    conta.AjudaDasSubs[rotulo] = temChave ? "A chave está guardada, cifrada pelo Windows para o seu usuário. Aqui você troca a chave, remove ou muda o valor e o dia do crédito.".T()
+                        : mantida ? "A chave está no arquivo de texto ~/.secrets/anthropic.key, por escolha sua. Aqui você muda o valor e o dia do crédito, ou cola outra chave, que aí vai para o cofre do Windows.".T()
+                        : antiga ? "A chave ainda está num arquivo de texto (~/.secrets/anthropic.key). Aqui o Pulso a move para o cofre do Windows e apaga o arquivo.".T()
+                        : "Ponha a chave da API e o Pulso instala o atalho claude-credito e passa a contar o gasto dos créditos. A chave fica cifrada pelo Windows e não aparece em lugar nenhum.".T();
+                }
                 else if (info.Id == "gemini" && ligado)
                 {
                     string[] leit = { "automatico", "5h", "semana" }, mod = { "gemini", "claude-gpt" };
@@ -1079,6 +1090,19 @@ namespace Pulso
             var blocos = new List<Bloco> { B("Conectado".T(), conectados.ToArray()) };
             if (desconectados.Count > 0) blocos.Add(B("Não conectado".T(), desconectados.ToArray()));
             return blocos;
+        }
+
+        // Janela da chave da API (DialogoApi). Guardou uma chave: o anel liga sozinho, que é o que quem a pôs espera
+        void AbrirChaveDaApi()
+        {
+            var tema = new DialogoApi.Tema { Escuro = Escuro, Fundo = c.Pane, Cartao = c.Group, Texto = c.Text, Texto2 = Sobre(c.Text2, c.Pane), Destaque = c.Accent, SobreDestaque = c.OnAccent };
+            using (var d = new DialogoApi(tema))
+            {
+                if (d.ShowDialog(this) != DialogResult.OK) { Invalidate(); return; }
+                if (d.Guardou) Config.Atual.Ligar("anthropic-api", true);
+            }
+            Salvou();
+            app.Atualizar("anthropic-api");
         }
 
         List<Bloco> Aparencia()
@@ -1344,6 +1368,7 @@ namespace Pulso
             switch (id)
             {
                 case "glm": return "Usado dentro do Claude Code, dá para parar pelos mesmos hooks; falta o Pulso contar a cota da z.ai nesse caso.".T();
+                case "anthropic-api": return "São créditos da API, sem agente para parar: o teto de cada tarefa fica no atalho claude-credito (-Teto).".T();
                 case "cursor": return "Tem hooks que recusam pedidos e bloqueiam ferramentas (no IDE); falta o Pulso se ligar a eles.".T();
                 case "copilot": return "Tem hooks no CLI e no VS Code (em prévia) que bloqueiam ferramentas; falta o Pulso se ligar a eles.".T();
                 case "gemini": return "Tem hooks que bloqueiam ferramentas e encerram a tarefa; falta o Pulso se ligar a eles.".T();

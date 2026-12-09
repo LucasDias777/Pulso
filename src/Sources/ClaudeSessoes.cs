@@ -78,6 +78,8 @@ namespace Pulso
             DateTime quando = Json.Data(o, "timestamp") ?? DateTime.UtcNow;
             bool recente = (DateTime.UtcNow - quando).TotalMinutes < 2;
             string sessao = Json.Str(o, "sessionId") ?? Path.GetFileNameWithoutExtension(arq);
+            // Tarefa do claude-credito, paga pela chave da API: não é uso da assinatura (ver SessoesDaApi)
+            if (SessoesDaApi.Contem(sessao, recente)) return;
             string cwd = Json.Str(o, "cwd");
             bool lateral = Json.Bool(o, "isSidechain") == true || arq.IndexOf("subagents", StringComparison.OrdinalIgnoreCase) >= 0;
 

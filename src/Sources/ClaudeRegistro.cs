@@ -58,7 +58,8 @@ namespace Pulso
                     catch (IOException) { continue; }
                     string id = Json.Str(o, "sessionId");
                     int pid = (int)(Json.Num(o, "pid") ?? 0);
-                    if (id == null || (pid > 0 && !Vivo(pid))) continue;
+                    // Tarefa do claude-credito (paga pela chave): quem anima é o anel da API, não o do Claude
+                    if (id == null || SessoesDaApi.Contem(id, true) || (pid > 0 && !Vivo(pid))) continue;
                     vistas.Add(id);
                     string status = Json.Str(o, "status") ?? "idle";
                     var quando = Json.Data(o, "statusUpdatedAt") ?? Json.Data(o, "updatedAt") ?? DateTime.UtcNow;

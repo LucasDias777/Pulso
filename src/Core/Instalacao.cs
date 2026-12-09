@@ -22,7 +22,7 @@ namespace Pulso
     // próprio exe com --desinstalar). Instalar, atualizar e desinstalar passam pelo Assistente: nenhum console à vista.
     static class Instalacao
     {
-        public const string Versao = "1.6.6";
+        public const string Versao = "1.7";
         const string ChaveApp = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\Pulso";
 
         public static string Pasta
@@ -240,6 +240,8 @@ namespace Pulso
                 {
                     j.Etapa(90, "Apagando as configurações e o histórico…".T());
                     try { Directory.Delete(Caminhos.Dados, true); } catch { }
+                    // A chave da API é a única credencial que o Pulso guarda: quem pede para apagar tudo não a quer no disco
+                    try { CofreDaApi.Apagar(); } catch { }
                 }
                 j.Etapa(100, "Pronto.".T());
                 return null;

@@ -45,6 +45,10 @@ namespace Pulso
         public bool CapsulaAdaptavel;          // cápsula recolhida muda de cor conforme o fundo
         public bool Arrastavel;                // pontinhos/engrenagem/Alt movem o notch; desligado, fica travado onde foi deixado
         public string Idioma = "pt";           // pt | en | es (Idioma.Codigos)
+        // Quem já tinha a chave da API num arquivo de texto (~/.secrets/anthropic.key) e quer deixá-la lá: o Pulso para
+        // de oferecer "Proteger a chave…" e trata a conta como configurada. Não tem botão: liga-se aqui no config.json.
+        // É só a escolha; a chave nunca fica neste arquivo
+        public bool ChaveDaApiNoArquivo;
         public List<RegraLimite> Limites = new List<RegraLimite>(); // aba Limites: onde o Claude Code e o Codex param sozinhos
 
         public static Config Atual = new Config();
@@ -102,6 +106,7 @@ namespace Pulso
                     c.CapsulaAdaptavel = Json.Bool(o, "capsulaAdaptavel") ?? c.CapsulaAdaptavel;
                     c.Arrastavel = Json.Bool(o, "arrastavel") ?? c.Arrastavel;
                     c.Idioma = Json.Str(o, "idioma") ?? c.Idioma;
+                    c.ChaveDaApiNoArquivo = Json.Bool(o, "chaveDaApiNoArquivo") ?? c.ChaveDaApiNoArquivo;
                     var limites = Json.Arr(o, "limites");
                     if (limites != null) c.Limites = limites.SelectMany(RegraLimite.Ler).Where(r => Pulso.Limites.Provedores.Contains(r.Provedor)).ToList();
                 }
@@ -151,6 +156,7 @@ namespace Pulso
                     { "capsulaAdaptavel", CapsulaAdaptavel },
                     { "arrastavel", Arrastavel },
                     { "idioma", Idioma },
+                    { "chaveDaApiNoArquivo", ChaveDaApiNoArquivo },
                     { "limites", Limites.Select(r => (object)r.ParaJson()).ToArray() },
                 };
                 Caminhos.GravarAtomico(Caminhos.Config, Json.Write(o));
