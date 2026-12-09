@@ -105,12 +105,12 @@ namespace Pulso
         class Alvo { public RectangleF R; public string Id; public Action Clique; public Action<float> Arrastar; public bool NoCorpo; }
         readonly List<Alvo> alvos = new List<Alvo>();
         string sobre;
-        // Dica: a explicação de um campo aparece num balão 1,5 segundo depois de o cursor entrar na linha dele (pedido do
+        // Dica: a explicação de um campo aparece num balão 1,2 segundo depois de o cursor entrar na linha dele (pedido do
         // dono, 09/12/2026: nada de texto de explicação ocupando a janela, e o balão sem pressa, para não pipocar
         // enquanto o cursor só passa). Cada pintura anota as linhas que têm explicação
         class Dica { public RectangleF R; public string Texto; }
         readonly List<Dica> dicas = new List<Dica>();
-        readonly Timer dicaEspera = new Timer { Interval = 1500 };
+        readonly Timer dicaEspera = new Timer { Interval = 1200 };
         string dicaTexto;        // explicação da linha sob o cursor (nulo = nenhuma)
         RectangleF dicaLinha;
         Point dicaEm;            // onde o cursor estava: o balão abre ali e fica parado
@@ -511,7 +511,7 @@ namespace Pulso
         }
 
         // O cursor andou: acha a linha com explicação debaixo dele. Entrou numa linha nova, o balão de antes sai e o
-        // dela espera o mesmo 1,5 segundo, sempre; na mesma linha, fica como está
+        // dela espera o mesmo 1,2 segundo, sempre; na mesma linha, fica como está
         void AtualizarDica(Point p)
         {
             Dica d = null;
