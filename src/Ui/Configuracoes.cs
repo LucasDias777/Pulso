@@ -105,6 +105,15 @@ namespace Pulso
         class Alvo { public RectangleF R; public string Id; public Action Clique; public Action<float> Arrastar; public bool NoCorpo; }
         readonly List<Alvo> alvos = new List<Alvo>();
         string sobre;
+        // Dica: a explicação de um campo aparece num balão ao parar o cursor na linha dele (pedido do dono, 09/12/2026:
+        // nada de texto de explicação ocupando a janela). Cada pintura anota as linhas que têm explicação
+        class Dica { public RectangleF R; public string Texto; }
+        readonly List<Dica> dicas = new List<Dica>();
+        readonly Timer dicaEspera = new Timer { Interval = 450 };
+        string dicaTexto;        // explicação da linha sob o cursor (nulo = nenhuma)
+        RectangleF dicaLinha;
+        Point dicaEm;            // onde o cursor estava: o balão abre ali e fica parado
+        bool dicaVisivel, dicaCalada;   // calada: clicou na linha; só volta ao sair dela e entrar de novo
         Alvo segurando;
         bool gravandoAtalho;
         Func<string> avisoAtalho; // montado na hora de desenhar, para seguir o idioma
@@ -152,6 +161,9 @@ namespace Pulso
             };
             relogio.Start();
             FormClosed += delegate { relogio.Dispose(); if (Atalhos.Gravando) Atalhos.Cancelar(); };
+            dicaEspera.Tick += delegate { dicaEspera.Stop(); if (dicaTexto != null && !dicaCalada) { dicaVisivel = true; Invalidate(); } };
+            FormClosed += delegate { dicaEspera.Dispose(); };
+            Deactivate += delegate { EsconderDica(); };
             Estado.Mudou += AoMudarEstado;
             FormClosed += delegate { Estado.Mudou -= AoMudarEstado; };
             Atualizacao.Mudou += AoMudarAtualizacao;
@@ -192,7 +204,7 @@ namespace Pulso
             try { return Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { return null; }
         }
 
-        public void MostrarAba(int i) { aba = i; rolagem = 0; Invalidate(); }
+        public void MostrarAba(int i) { aba = i; rolagem = 0; EsconderDica(); Invalidate(); }
         // A seção Atualizações fica no fim da aba Geral: o desenho rola até o fim
         public void MostrarAtualizacoes() { aba = 2; rolagem = 0; rolarAoFim = true; Invalidate(); }
 
@@ -219,6 +231,7 @@ namespace Pulso
             g.PixelOffsetMode = PixelOffsetMode.HighQuality;
             c = CoresDoTema();
             alvos.Clear();
+            dicas.Clear();
             g.Clear(c.Pane);
 
             DesenharLateral(g);
@@ -238,6 +251,7 @@ namespace Pulso
             if (rolagem > maxRolagem) { rolagem = maxRolagem; Invalidate(); }
 
             DesenharToast(g);
+            DesenharDica(g);
         }
 
         void Registrar(RectangleF r, string id, Action clique, bool noCorpo, Action<float> arrastar = null)
@@ -464,9 +478,60 @@ namespace Pulso
             if (op > 0.5) Tx.Linha(g, peq, txt, Sobre(Color.FromArgb((int)(c.Text2.A * op), c.Text2), fundo), fundo, r.X + E(10), r.Y + E(5), Tx.Alinhar.Esquerda, 0);
         }
 
+        // Balão da dica: por cima de tudo, perto de onde o cursor parou, sem sair da janela
+        void DesenharDica(Graphics g)
+        {
+            if (!dicaVisivel || dicaTexto == null) return;
+            float margem = E(11), topo = E(8);
+            var linhas = Tx.Quebrar(peq, dicaTexto, E(300));
+            float larg = 0;
+            foreach (var l in linhas) larg = Math.Max(larg, Tx.Largura(peq, l));
+            float w = (float)Math.Ceiling(larg + 2 * margem), h = (float)Math.Ceiling(linhas.Count * peq.Linha + 2 * topo);
+            float x = dicaEm.X + E(14), y = dicaEm.Y + E(20);
+            if (x + w > ClientSize.Width - E(8)) x = ClientSize.Width - E(8) - w;
+            if (x < E(8)) x = E(8);
+            if (y + h > ClientSize.Height - E(8)) y = dicaEm.Y - E(10) - h;
+            if (y < E(8)) y = E(8);
+            var r = new RectangleF((float)Math.Round(x), (float)Math.Round(y), w, h);
+            Preencher(g, new RectangleF(r.X - E(1), r.Y + E(1), r.Width + E(2), r.Height + E(3)), E(9), Color.FromArgb(Escuro ? 70 : 28, 0, 0, 0));
+            var fundo = c.Side;
+            Preencher(g, r, E(8), fundo);
+            Contornar(g, r, E(8), Sobre(Paleta.Alfa(c.Text, Escuro ? 0.2 : 0.16), fundo), Math.Max(1, E(1)));
+            for (int i = 0; i < linhas.Count; i++) Tx.Linha(g, peq, linhas[i], c.Text, fundo, r.X + margem, r.Y + topo + i * peq.Linha, Tx.Alinhar.Esquerda, 0);
+        }
+
+        void EsconderDica()
+        {
+            dicaEspera.Stop();
+            bool estava = dicaVisivel;
+            dicaTexto = null; dicaVisivel = false; dicaCalada = false;
+            if (estava && !IsDisposed) Invalidate();
+        }
+
+        // O cursor andou: acha a linha com explicação debaixo dele. Entrou numa linha nova, o balão espera um instante
+        // (ou troca na hora, se já havia um à mostra); na mesma linha, fica como está
+        void AtualizarDica(Point p)
+        {
+            Dica d = null;
+            if (Corpo.Contains(p))
+                for (int i = dicas.Count - 1; i >= 0; i--) if (dicas[i].R.Contains(p)) { d = dicas[i]; break; }
+            if (d == null) { EsconderDica(); return; }
+            if (dicaTexto == d.Texto && dicaLinha == d.R)
+            {
+                if (!dicaVisivel) dicaEm = p;
+                return;
+            }
+            bool trocar = dicaVisivel;
+            dicaTexto = d.Texto; dicaLinha = d.R; dicaEm = p; dicaCalada = false;
+            dicaEspera.Stop();
+            if (trocar) Invalidate();
+            else dicaEspera.Start();
+        }
+
         // ---------- conteúdo: seções, grupos e linhas ----------
         abstract class Linha
         {
+            public string Ajuda;   // explicação do campo: não é desenhada na linha, aparece na dica
             public abstract float Altura(Configuracoes j, float w);
             public abstract void Desenhar(Configuracoes j, Graphics g, float x, float y, float w, float h);
         }
@@ -504,7 +569,12 @@ namespace Pulso
                 var alturas = b.Linhas.Select(l => l.Altura(this, w)).ToList();
                 if (b.SemGrupo)
                 {
-                    for (int i = 0; i < b.Linhas.Count; i++) { b.Linhas[i].Desenhar(this, g, x, y, w, alturas[i]); y += alturas[i]; }
+                    for (int i = 0; i < b.Linhas.Count; i++)
+                    {
+                        b.Linhas[i].Desenhar(this, g, x, y, w, alturas[i]);
+                        if (b.Linhas[i].Ajuda != null) dicas.Add(new Dica { R = new RectangleF(x, y, w, alturas[i]), Texto = b.Linhas[i].Ajuda });
+                        y += alturas[i];
+                    }
                     continue;
                 }
                 float total = alturas.Sum() + Math.Max(0, b.Linhas.Count - 1) * E(1);
@@ -520,6 +590,7 @@ namespace Pulso
                         yy += E(1);
                     }
                     b.Linhas[i].Desenhar(this, g, x, yy, w, alturas[i]);
+                    if (b.Linhas[i].Ajuda != null) dicas.Add(new Dica { R = new RectangleF(x, yy, w, alturas[i]), Texto = b.Linhas[i].Ajuda });
                     yy += alturas[i];
                 }
                 y += gr.Height;
@@ -564,6 +635,7 @@ namespace Pulso
         class Legenda : Linha
         {
             public string Texto;
+            public bool ViraDica;   // explicação de campo: o B() a entrega à linha de cima e ela não é desenhada
             public override float Altura(Configuracoes j, float w) { return j.E(16) + Tx.Paragrafo(null, j.peq, Texto, Color.Empty, Color.Empty, 0, 0, w - j.E(24)); }
             public override void Desenhar(Configuracoes j, Graphics g, float x, float y, float w, float h)
             {
@@ -867,9 +939,25 @@ namespace Pulso
         Chave NovaChave(string id, bool v, Action<bool> mudou) { return new Chave { Id = id, Ligado = v, Mudou = mudou }; }
         Segmentado NovoSeg(string id, string[] op, int sel, Action<int> mudou) { return new Segmentado { Id = id, Opcoes = op, Sel = sel, Mudou = mudou }; }
         Botao NovoBotao(string id, string t, Action a) { return new Botao { Id = id, Texto = t, Clique = a }; }
-        static Bloco B(string secao, params Linha[] linhas) { return new Bloco { Secao = secao, Linhas = linhas.Where(l => l != null).ToList() }; }
+        // A explicação (D) logo depois de um campo vira a dica dele; o L continua sendo texto à vista (situação, resultado
+        // de uma ação, erro e os textos dos Relatórios)
+        static Bloco B(string secao, params Linha[] linhas)
+        {
+            var l = new List<Linha>();
+            foreach (var x in linhas)
+            {
+                if (x == null) continue;
+                var leg = x as Legenda;
+                if (leg != null && leg.ViraDica && l.Count > 0) { l[l.Count - 1].Ajuda = Junta(l[l.Count - 1].Ajuda, leg.Texto); continue; }
+                l.Add(x);
+            }
+            return new Bloco { Secao = secao, Linhas = l };
+        }
         static Legenda L(string t) { return t == null ? null : new Legenda { Texto = t }; }
+        static Legenda D(string t) { return t == null ? null : new Legenda { Texto = t, ViraDica = true }; }
         static Item I(string rotulo, Ctl ctl) { return new Item { Rotulo = rotulo, C = ctl }; }
+        static Item I(string rotulo, Ctl ctl, string ajuda) { return new Item { Rotulo = rotulo, C = ctl, Ajuda = ajuda }; }
+        static string Junta(string a, string b) { return a == null ? b : b == null ? a : a + " " + b; }
 
         static string Status(Provedor p)
         {
@@ -914,9 +1002,9 @@ namespace Pulso
                     };
                     conta.Subs.Add(new KeyValuePair<string, Ctl>("Estimativa ao vivo".T(), NovaChave("estimativa", cfg.Estimativa, v => cfg.Estimativa = v)));
                     conta.Subs.Add(new KeyValuePair<string, Ctl>("Barra de status do Claude Code".T(), barra));
-                    lista.Add(L("Estimativa ao vivo: o anel anda a cada resposta, sem esperar o servidor (o número aparece com “~”).".T() + " " +
+                    conta.Ajuda = "Estimativa ao vivo: o anel anda a cada resposta, sem esperar o servidor (o número aparece com “~”).".T() + " " +
                         (deOutro ? "Barra de status: o Claude Code já usa outra barra, e o Pulso não a substitui.".T() :
-                         "Barra de status: quando você usa o Claude Code no terminal, o número exato chega a cada resposta.".T())));
+                         "Barra de status: quando você usa o Claude Code no terminal, o número exato chega a cada resposta.".T());
                 }
                 else if (info.Id == "gemini" && ligado)
                 {
@@ -925,13 +1013,14 @@ namespace Pulso
                     conta.Subs.Add(new KeyValuePair<string, Ctl>("Dados do modelo".T(), NovoSeg("ag-modelos", new[] { "Modelos Gemini".T(), "Modelos Claude e GPT".T() }, Math.Max(0, Array.IndexOf(mod, cfg.AntigravityModelos)), i => cfg.AntigravityModelos = mod[i])));
                 }
             }
-            conectados.Add(L("Pelo menos um provedor permanece selecionado para que a cápsula nunca fique vazia.".T()));
+            // As duas notas de grupo vão para a dica de quem elas explicam: a chave travada do único provedor ligado e
+            // cada provedor sem anel
+            foreach (Conta ct in conectados)
+                if (ct.Chave is Chave && ((Chave)ct.Chave).Travado) ct.Ajuda = Junta(ct.Ajuda, "Pelo menos um provedor permanece selecionado para que a cápsula nunca fique vazia.".T());
+            foreach (Conta ct in desconectados)
+                ct.Ajuda = Junta(ct.Ajuda, "Estes não têm anel. Ative um e ele entra no fim da lista acima; um provedor não instalado neste computador não aparece na cápsula.".T());
             var blocos = new List<Bloco> { B("Conectado".T(), conectados.ToArray()) };
-            if (desconectados.Count > 0)
-            {
-                desconectados.Add(L("Estes não têm anel. Ative um e ele entra no fim da lista acima; um provedor não instalado neste computador não aparece na cápsula.".T()));
-                blocos.Add(B("Não conectado".T(), desconectados.ToArray()));
-            }
+            if (desconectados.Count > 0) blocos.Add(B("Não conectado".T(), desconectados.ToArray()));
             return blocos;
         }
 
@@ -961,20 +1050,20 @@ namespace Pulso
             var linhasNotch = new List<Linha>
             {
                 I("Exibição".T(), NovoSeg("mostrar", new[] { "Sempre exibir".T(), "Exibir ao passar o cursor".T(), "Ocultar".T() }, (int)cfg.Mostrar, i => { cfg.Mostrar = (Mostrar)i; if (cfg.Mostrar == Mostrar.Oculto) cfg.IconeBandeja = true; })),
-                L(capMostrar[(int)cfg.Mostrar]),
+                D(capMostrar[(int)cfg.Mostrar]),
                 cfg.Mostrar == Mostrar.AoPassar ? I("Cápsula adaptável".T(), NovaChave("adaptavel", cfg.CapsulaAdaptavel, v => cfg.CapsulaAdaptavel = v)) : null,
-                cfg.Mostrar == Mostrar.AoPassar ? L("Enquanto está recolhida, a cápsula acompanha o que está atrás dela: clara sobre fundo escuro, preta sobre fundo claro, para continuar fácil de achar. Para isso, o Pulso lê uma faixa fina da tela ao lado da cápsula duas vezes por segundo e guarda só o brilho médio.".T()) : null,
+                cfg.Mostrar == Mostrar.AoPassar ? D("Enquanto está recolhida, a cápsula acompanha o que está atrás dela: clara sobre fundo escuro, preta sobre fundo claro, para continuar fácil de achar. Para isso, o Pulso lê uma faixa fina da tela ao lado da cápsula duas vezes por segundo e guarda só o brilho médio.".T()) : null,
                 I("Tamanho".T(), NovoSeg("tamanho", new[] { "Pequeno".T(), "Médio".T(), "Grande".T() }, tam, i => cfg.Tamanho = new[] { 0.8, 1.0, 1.25 }[i])),
-                L(capTam[tam]),
+                D(capTam[tam]),
                 I("Tema".T(), NovoSeg("tema", new[] { "Do sistema".T(), "Clara".T(), "Escura".T() }, tema, i => cfg.Tema = new[] { Tema.Sistema, Tema.Claro, Tema.Escuro }[i])),
-                L(capTema[tema]),
+                D(capTema[tema]),
                 I("Anel semanal".T(), NovoSeg("anel", new[] { "Desativado".T(), "Dentro".T(), "Fora".T() }, (int)cfg.AnelSemanal, i => cfg.AnelSemanal = (AnelSemanal)i)),
-                L(capAnel[(int)cfg.AnelSemanal]),
+                D(capAnel[(int)cfg.AnelSemanal]),
                 cfg.AnelSemanal != AnelSemanal.Desligado ? I("Anel semanal tracejado".T(), NovaChave("tracejado", cfg.AnelTracejado, v => cfg.AnelTracejado = v)) : null,
                 I("Ritmo do dia no Claude".T(), NovaChave("ritmodia", cfg.RitmoDiario, v => cfg.RitmoDiario = v)),
-                L("O anel do Claude passa a mostrar o uso da semana contra a parte liberada até hoje: 1/7 da cota por dia, contado a partir da abertura da semana. Gastando no ritmo, o anel só chega a 100% no fim de cada dia. A sessão de 5 horas continua no cartão.".T()),
+                D("O anel do Claude passa a mostrar o uso da semana contra a parte liberada até hoje: 1/7 da cota por dia, contado a partir da abertura da semana. Gastando no ritmo, o anel só chega a 100% no fim de cada dia. A sessão de 5 horas continua no cartão.".T()),
                 I("Consumo por projeto no cartão".T(), NovaChave("projetos", cfg.ProjetosNoCartao, v => cfg.ProjetosNoCartao = v)),
-                L("O cartão do Claude e do Codex mostra quanto da sessão de 5 horas veio de cada pasta de projeto. Conta só o uso deste computador.".T()),
+                D("O cartão do Claude e do Codex mostra quanto da sessão de 5 horas veio de cada pasta de projeto. Conta só o uso deste computador.".T()),
                 I("Borda".T(), NovoSeg("borda", new[] { "Esquerda".T(), "Direita".T(), "Superior".T(), "Inferior".T() }, Array.IndexOf(bordas, cfg.Borda), i => cfg.Borda = bordas[i])),
             };
             var telas = Screen.AllScreens;
@@ -988,18 +1077,14 @@ namespace Pulso
                     if ((cfg.Monitor == null && telas[i].Primary) || telas[i].DeviceName == cfg.Monitor) sel = i;
                 }
                 linhasNotch.Add(I("Tela".T(), NovoSeg("tela", nomes, sel, i => cfg.Monitor = telas[i].Primary ? null : telas[i].DeviceName)));
-                linhasNotch.Add(L(string.Join("   ", telas.Select((t, i) => (i + 1) + ": " + t.Bounds.Width + " × " + t.Bounds.Height).ToArray())));
+                linhasNotch.Add(D(string.Join("   ", telas.Select((t, i) => (i + 1) + ": " + t.Bounds.Width + " × " + t.Bounds.Height).ToArray())));
             }
-            linhasNotch.Add(I("Arrastável".T(), NovaChave("arrastavel", cfg.Arrastavel, v => cfg.Arrastavel = v)));
+            string capArrastar = cfg.Arrastavel
+                ? "Segure Alt e arraste a cápsula, ou arraste a engrenagem ou os pontinhos ao lado dela, para levá-la pelas bordas da tela. Cada borda lembra onde você a deixou. Recentralizar a põe de volta no meio da borda em que está.".T()
+                : "A cápsula fica travada onde você a deixou (no meio da borda, se nunca foi arrastada). Ao passar o cursor na orelha de baixo aparece só a engrenagem das configurações, sem os pontinhos de arrastar.".T();
+            linhasNotch.Add(I("Arrastável".T(), NovaChave("arrastavel", cfg.Arrastavel, v => cfg.Arrastavel = v), capArrastar));
             if (cfg.Arrastavel)
-                linhasNotch.Add(new Item
-                {
-                    Dica = true,
-                    Rotulo = "Segure Alt e arraste a cápsula, ou arraste a engrenagem ou os pontinhos ao lado dela, para levá-la pelas bordas da tela. Cada borda lembra onde você a deixou. Recentralizar a põe de volta no meio da borda em que está.".T(),
-                    C = NovoBotao("recentralizar", "Recentralizar".T(), delegate { cfg.PosicaoNaBorda = 0.5; Salvou(); }),
-                });
-            else
-                linhasNotch.Add(L("A cápsula fica travada onde você a deixou (no meio da borda, se nunca foi arrastada). Ao passar o cursor na orelha de baixo aparece só a engrenagem das configurações, sem os pontinhos de arrastar.".T()));
+                linhasNotch.Add(I("", NovoBotao("recentralizar", "Recentralizar".T(), delegate { cfg.PosicaoNaBorda = 0.5; Salvou(); }), capArrastar));
 
             var transicao = NovoSeg("transicao", new[] { "Degrau seco".T(), "Rampa de cor".T() }, cfg.CorGradual ? 1 : 0, i => cfg.CorGradual = i == 1);
             float largDesl = transicao.Tamanho(this).Width;
@@ -1013,15 +1098,15 @@ namespace Pulso
                 B("Cápsula".T(), linhasNotch.ToArray()),
                 B("Limites de uso".T(),
                     I("Transição de cor".T(), transicao),
-                    L(cfg.CorGradual ? "A cor muda continuamente de verde para vermelho em toda a faixa e fica amarela no limite de atenção abaixo.".T()
+                    D(cfg.CorGradual ? "A cor muda continuamente de verde para vermelho em toda a faixa e fica amarela no limite de atenção abaixo.".T()
                                      : "Verde, amarelo e vermelho permanecem cores sólidas e mudam de uma para outra nos limites abaixo.".T()),
                     I("Limite de atenção".T(), atencao),
                     I("Limite crítico".T(), critico),
-                    cfg.CorGradual ? L("Com a rampa de cor ativada, o anel só fica vermelho em 100%, então o limite crítico vale no modo Degrau seco.".T()) : null,
+                    cfg.CorGradual ? D("Com a rampa de cor ativada, o anel só fica vermelho em 100%, então o limite crítico vale no modo Degrau seco.".T()) : null,
                     I("", NovoBotao("restaurar", "Restaurar padrões".T(), delegate { cfg.CorGradual = false; cfg.LimiteAtencao = 0.5; cfg.LimiteCritico = 0.7; Salvou(); }))),
                 B("App".T(),
                     I("Ícone do app".T(), NovoSeg("bandeja", new[] { "Bandeja do sistema".T(), "Nenhum".T() }, cfg.IconeBandeja ? 0 : 1, i => cfg.IconeBandeja = i == 0 || cfg.Mostrar == Mostrar.Oculto)),
-                    L(cfg.Mostrar == Mostrar.Oculto ? "Com a cápsula oculta, o ícone na bandeja fica, para você não perder o acesso.".T()
+                    D(cfg.Mostrar == Mostrar.Oculto ? "Com a cápsula oculta, o ícone na bandeja fica, para você não perder o acesso.".T()
                         : cfg.IconeBandeja ? "O ícone na bandeja mostra um mini anel com o consumo atual.".T() : "Sem ícone na bandeja; a cápsula é o único acesso.".T())),
             };
         }
@@ -1036,39 +1121,41 @@ namespace Pulso
                 B(null,
                     I("Idioma".T(), idioma),
                     I("Abrir o Pulso ao entrar no Windows".T(), NovaChave("iniciar", cfg.IniciarComWindows, v => { cfg.IniciarComWindows = v; Integracao.IniciarComWindows(v); })),
-                    L("O Pulso abre sozinho toda vez que você entra neste computador e fica quieto em segundo plano. Desative e você precisará abri-lo manualmente.".T()),
-                    I("Atalho para mostrar e ocultar a cápsula".T(), NovaChave("atalho", cfg.Atalho, v => { cfg.Atalho = v; app.AplicarAtalho(); })),
+                    D("O Pulso abre sozinho toda vez que você entra neste computador e fica quieto em segundo plano. Desative e você precisará abri-lo manualmente.".T()),
+                    I("Atalho para mostrar e ocultar a cápsula".T(), NovaChave("atalho", cfg.Atalho, v => { cfg.Atalho = v; app.AplicarAtalho(); }), "Mostra e oculta a cápsula de qualquer lugar.".T()),
                     I("Teclas".T(), new Teclas { Partes = gravandoAtalho ? null : Atalhos.Partes(cfg.AtalhoMods, cfg.AtalhoTecla) }),
                     I("", new Botoes { Itens = BotoesAtalho(cfg) }),
-                    L(gravandoAtalho ? "Pressione a combinação: Ctrl, Alt, Shift ou Win com outra tecla, ou uma tecla de F1 a F24. Esc cancela.".T()
-                        : avisoAtalho != null ? avisoAtalho() : !cfg.Atalho ? "Desativado.".T() : app.AtalhoAtivo ? "Mostra e oculta a cápsula de qualquer lugar.".T()
-                        : "{0} está em uso por outro programa — grave outra combinação.".T(cfg.AtalhoTexto))),
+                    // Continua à vista só o que a pessoa precisa ler na hora: como gravar, o resultado da gravação e o erro
+                    gravandoAtalho ? L("Pressione a combinação: Ctrl, Alt, Shift ou Win com outra tecla, ou uma tecla de F1 a F24. Esc cancela.".T())
+                        : avisoAtalho != null ? L(avisoAtalho())
+                        : cfg.Atalho && !app.AtalhoAtivo ? L("{0} está em uso por outro programa — grave outra combinação.".T(cfg.AtalhoTexto)) : null),
                 B("Notificações".T(),
                     I("Avisos de renovação".T(), NovaChave("renovacao", cfg.AvisoRenovacao, v => cfg.AvisoRenovacao = v)),
-                    L("Mostra um cartão ao lado da cápsula quando o Claude ou o Codex renova uma janela depois de pelo menos 10% de uso. O cartão aparece mesmo com a cápsula oculta.".T()),
+                    D("Mostra um cartão ao lado da cápsula quando o Claude ou o Codex renova uma janela depois de pelo menos 10% de uso. O cartão aparece mesmo com a cápsula oculta.".T()),
                     I("Aviso de limite".T(), NovaChave("limite", cfg.AvisoLimite, v => cfg.AvisoLimite = v)),
-                    L("Avisa quando uma janela chega a 80%, a 95% e ao limite, uma vez por janela — sempre pelo valor exato, nunca pela estimativa.".T()),
+                    D("Avisa quando uma janela chega a 80%, a 95% e ao limite, uma vez por janela — sempre pelo valor exato, nunca pela estimativa.".T()),
                     I("Aviso de ritmo".T(), NovaChave("ritmo", cfg.AvisoRitmo, v => cfg.AvisoRitmo = v)),
-                    L("Avisa quando, no ritmo dos últimos 30 minutos, a sessão de 5 horas vai acabar antes de renovar — com tempo de desacelerar antes dos avisos de 80% e 95%. Uma vez por sessão.".T()),
+                    D("Avisa quando, no ritmo dos últimos 30 minutos, a sessão de 5 horas vai acabar antes de renovar — com tempo de desacelerar antes dos avisos de 80% e 95%. Uma vez por sessão.".T()),
                     I("Sessão terminou".T(), NovaChave("fim", cfg.AvisoSessaoFim, v => cfg.AvisoSessaoFim = v)),
-                    L("Avisa quando o Claude ou o Codex termina uma resposta que levou pelo menos 10 segundos — a não ser que você já esteja na janela dela. Clicar no cartão leva até a janela.".T()),
+                    D("Avisa quando o Claude ou o Codex termina uma resposta que levou pelo menos 10 segundos — a não ser que você já esteja na janela dela. Clicar no cartão leva até a janela.".T()),
                     I("Sessão esperando você".T(), NovaChave("espera", cfg.AvisoSessaoEspera, v => cfg.AvisoSessaoEspera = v)),
-                    L("Avisa quando uma sessão para e pede a sua resposta (permissão, pergunta).".T()),
+                    D("Avisa quando uma sessão para e pede a sua resposta (permissão, pergunta).".T()),
                     I("Som dos avisos".T(), NovaChave("som", cfg.SomAvisos, v => cfg.SomAvisos = v)),
                     I("Pré-visualizar o cartão".T(), NovoBotao("previa", "Pré-visualizar".T(), delegate { app.Cartao.Mostrar(Avisos.Exemplo()); }))),
                 B("Atualizações".T(), LinhasAtualizacao().ToArray()),
                 B(null,
                     I("Pasta de dados".T(), NovoBotao("pasta", "Abrir pasta".T(), delegate { try { Process.Start(new ProcessStartInfo(Caminhos.Dados) { UseShellExecute = true }); } catch { } })),
-                    L("Tudo o que o Pulso guarda fica numa pasta: configurações, estado, índice de custo e log. Nenhuma credencial.".T()),
+                    D("Tudo o que o Pulso guarda fica numa pasta: configurações, estado, índice de custo e log. Nenhuma credencial.".T()),
                     Instalacao.Instalado ? I("Desinstalar o Pulso".T(), NovoBotao("desinstalar", "Desinstalar…".T(), Instalacao.AbrirDesinstalador)) : null,
-                    Instalacao.Instalado ? L("Também dá para desinstalar em Configurações › Aplicativos do Windows. Você escolhe se as suas configurações ficam.".T()) : null),
+                    Instalacao.Instalado ? D("Também dá para desinstalar em Configurações › Aplicativos do Windows. Você escolhe se as suas configurações ficam.".T()) : null),
             };
         }
 
         List<Linha> LinhasAtualizacao()
         {
             var l = new List<Linha>();
-            l.Add(I("Versão".T(), new Valor { Texto = Instalacao.Versao }));
+            var versao = I("Versão".T(), new Valor { Texto = Instalacao.Versao });
+            l.Add(versao);
             var st = Atualizacao.Estado;
             var botoes = new List<Botao>();
             if (st == Atualizacao.Situacao.Disponivel) botoes.Add(NovoBotao("atualizar", "Instalar atualização".T(), Atualizacao.Aplicar));
@@ -1078,7 +1165,8 @@ namespace Pulso
                 Id = "procurar", Texto = st == Atualizacao.Situacao.Procurando ? "Procurando…".T() : st == Atualizacao.Situacao.Baixando ? "Instalando…".T() : "Procurar atualização".T(),
                 Desativado = ocupado, Clique = delegate { Atualizacao.Procurar(true); },
             });
-            l.Add(I("", new Botoes { Itens = botoes }));
+            var acoes = I("", new Botoes { Itens = botoes });
+            l.Add(acoes);
             string texto;
             switch (st)
             {
@@ -1092,7 +1180,8 @@ namespace Pulso
                 case Atualizacao.Situacao.Procurando: texto = "Consultando o GitHub…".T(); break;
                 default: texto = "O Pulso procura sozinho 2 minutos depois de abrir e a cada 12 horas, sem interromper você.".T(); break;
             }
-            l.Add(L(texto));
+            if (st == Atualizacao.Situacao.Erro) l.Add(L(texto));
+            else { versao.Ajuda = texto; acoes.Ajuda = texto; }
             return l;
         }
 
@@ -1105,10 +1194,9 @@ namespace Pulso
         List<Bloco> LimitesAba()
         {
             var cfg = Config.Atual;
-            var blocos = new List<Bloco>
-            {
-                B(null, L("O Pulso para o agente quando a cota chega no limite que você definir, e recusa pedidos novos ali até ela renovar. A parada acontece entre um passo e outro, sem cortar uma ferramenta no meio. Ligue o provedor que quer limitar e escolha onde o limite vale.".T())),
-            };
+            var blocos = new List<Bloco>();
+            string oQueFaz = "O Pulso para o agente quando a cota chega no limite que você definir, e recusa pedidos novos ali até ela renovar. A parada acontece entre um passo e outro, sem cortar uma ferramenta no meio. Ligue o provedor que quer limitar e escolha onde o limite vale.".T();
+            string comoConta = "Cada regra conta o uso total da cota daquele provedor, o mesmo número do anel: com 40% na sessão de 5 horas, o agente para quando a sessão chega a 40%, quem quer que tenha gasto. Numa pasta com mais de uma regra, vale a mais rígida. Sem limite desliga aquela janela.".T();
             Func<int, string> rotulo = v => v <= 0 ? "Sem limite".T() : v + "%";
             float larg = E(200);
             bool algumLigado = false;
@@ -1123,9 +1211,9 @@ namespace Pulso
                     new Conta
                     {
                         Provedor = id, Nome = nome, Ligado = ligado,
-                        Detalhe = !ligado ? (id == "claude" ? "Desligado. Ligar grava o hook do Pulso no settings.json do Claude Code, com backup.".T()
-                                                            : "Desligado. Ligar grava o hook do Pulso no hooks.json do Codex, com backup; o Codex pede para aprová-lo uma vez (/hooks no terminal).".T())
-                            : regras.Count == 0 ? null
+                        Ajuda = ligado ? oQueFaz : Junta(oQueFaz, id == "claude" ? "Desligado. Ligar grava o hook do Pulso no settings.json do Claude Code, com backup.".T()
+                                                            : "Desligado. Ligar grava o hook do Pulso no hooks.json do Codex, com backup; o Codex pede para aprová-lo uma vez (/hooks no terminal).".T()),
+                        Detalhe = !ligado || regras.Count == 0 ? null
                             : regras.Count == 1 ? "Ligado, com 1 regra.".T() : "Ligado, com {0} regras.".T(regras.Count),
                         Chave = new Chave
                         {
@@ -1161,27 +1249,27 @@ namespace Pulso
                     blocos.Add(B(nome + " · " + (r.Pasta == null ? "Todas as pastas".T() : Limites.NomePasta(r.Pasta)),
                         new Item
                         {
-                            Dica = true, Rotulo = r.Pasta ?? "Vale em qualquer pasta, inclusive nas que tiverem regra própria.".T(),
+                            Dica = true, Rotulo = r.Pasta ?? "Todas as pastas".T(),
+                            Ajuda = r.Pasta == null ? "Vale em qualquer pasta, inclusive nas que tiverem regra própria.".T() : null,
                             C = NovoBotao("lim-rm" + k, "Remover".T(), delegate { cfg.Limites.Remove(r); Salvou(); }),
                         },
-                        I("Sessão de 5 horas".T(), new Deslizante { Id = "lim-s" + k, Min = 0, Max = 100, Atual = r.Sessao, Largura = larg, Rotulo = rotulo, Mudou = v => r.Sessao = v }),
-                        I("Semana".T(), new Deslizante { Id = "lim-w" + k, Min = 0, Max = 100, Atual = r.Semana, Largura = larg, Rotulo = rotulo, Mudou = v => r.Semana = v }),
+                        I("Sessão de 5 horas".T(), new Deslizante { Id = "lim-s" + k, Min = 0, Max = 100, Atual = r.Sessao, Largura = larg, Rotulo = rotulo, Mudou = v => r.Sessao = v }, comoConta),
+                        I("Semana".T(), new Deslizante { Id = "lim-w" + k, Min = 0, Max = 100, Atual = r.Semana, Largura = larg, Rotulo = rotulo, Mudou = v => r.Semana = v }, comoConta),
                         L(SituacaoDaRegra(r))));
                 }
             }
 
             if (algumLigado)
             {
-                blocos.Add(B(null, L("Cada regra conta o uso total da cota daquele provedor, o mesmo número do anel: com 40% na sessão de 5 horas, o agente para quando a sessão chega a 40%, quem quer que tenha gasto. Numa pasta com mais de uma regra, vale a mais rígida. Sem limite desliga aquela janela.".T())));
                 blocos.Add(B("Emergência".T(),
                     I(Limites.Liberado ? "Liberados até {0}".T(Limites.LiberadoAte.ToLocalTime().ToString("HH:mm")) : "Liberar os limites por 1 hora".T(),
                         NovoBotao("lim-liberar", Limites.Liberado ? "Voltar a valer".T() : "Liberar".T(), delegate { Limites.Liberar(!Limites.Liberado); Invalidate(); })),
-                    L("Os agentes voltam a trabalhar por uma hora, mesmo acima do limite. Também fica no menu da bandeja. Com o Pulso fechado, os limites não valem.".T())));
+                    D("Os agentes voltam a trabalhar por uma hora, mesmo acima do limite. Também fica no menu da bandeja. Com o Pulso fechado, os limites não valem.".T())));
             }
 
             var outros = new List<Linha>();
             foreach (var info in Catalogo.Todos.Where(i => !Limites.Provedores.Contains(i.Id)))
-                outros.Add(new Conta { Provedor = info.Id, Nome = info.Nome, Ligado = false, Detalhe = LimiteIndisponivel(info.Id), Chave = new Chave { Id = "lim-" + info.Id, Travado = true } });
+                outros.Add(new Conta { Provedor = info.Id, Nome = info.Nome, Ligado = false, Ajuda = LimiteIndisponivel(info.Id), Chave = new Chave { Id = "lim-" + info.Id, Travado = true } });
             blocos.Add(B("Ainda não disponíveis no Pulso".T(), outros.ToArray()));
             return blocos;
         }
@@ -1665,6 +1753,7 @@ namespace Pulso
         {
             base.OnMouseMove(e);
             if (segurando != null && segurando.Arrastar != null) { segurando.Arrastar(e.X); return; }
+            AtualizarDica(e.Location);
             var a = AlvoEm(e.Location);
             string id = a != null ? a.Id : null;
             // Área só de passar o cursor (coluna de hora no gráfico) não é clicável: sem a mãozinha
@@ -1675,12 +1764,16 @@ namespace Pulso
         protected override void OnMouseLeave(EventArgs e)
         {
             base.OnMouseLeave(e);
+            EsconderDica();
             if (sobre != null) { sobre = null; Invalidate(); }
         }
 
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
+            // Clicou: o balão sai e não volta enquanto o cursor não sair desta linha
+            dicaEspera.Stop();
+            if (dicaTexto != null) { dicaCalada = true; if (dicaVisivel) { dicaVisivel = false; Invalidate(); } }
             if (e.Button != MouseButtons.Left) return;
             var a = AlvoEm(e.Location);
             if (a != null && a.Arrastar != null) { segurando = a; Capture = true; a.Arrastar(e.X); }
@@ -1703,6 +1796,7 @@ namespace Pulso
         protected override void OnMouseWheel(MouseEventArgs e)
         {
             base.OnMouseWheel(e);
+            EsconderDica();
             float max = Math.Max(0, alturaConteudo - Corpo.Height);
             rolagem = Math.Max(0, Math.Min(max, rolagem - e.Delta / 120f * E(48)));
             Invalidate();
@@ -1749,6 +1843,20 @@ namespace Pulso
                         f.DrawToBitmap(bmp, new Rectangle(0, 0, f.ClientSize.Width, f.ClientSize.Height));
                         bmp.Save(System.IO.Path.Combine(pasta, "config-" + i + ".png"), System.Drawing.Imaging.ImageFormat.Png);
                     }
+                    // E com a dica à mostra, na primeira e na última linha que têm explicação
+                    var comDica = f.dicas.ToArray();
+                    for (int n = 0; n < comDica.Length; n += Math.Max(1, comDica.Length - 1))
+                    {
+                        var d = comDica[n];
+                        f.dicaTexto = d.Texto; f.dicaLinha = d.R; f.dicaVisivel = true;
+                        f.dicaEm = new Point((int)(d.R.X + d.R.Width * 0.4f), (int)(d.R.Y + d.R.Height / 2));
+                        using (var bmp = new Bitmap(f.ClientSize.Width, f.ClientSize.Height))
+                        {
+                            f.DrawToBitmap(bmp, new Rectangle(0, 0, f.ClientSize.Width, f.ClientSize.Height));
+                            bmp.Save(System.IO.Path.Combine(pasta, "config-" + i + "-dica-" + (n == 0 ? "a" : "b") + ".png"), System.Drawing.Imaging.ImageFormat.Png);
+                        }
+                    }
+                    f.dicaTexto = null; f.dicaVisivel = false;
                 }
                 f.Close();
             }
