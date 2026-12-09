@@ -1007,35 +1007,24 @@ namespace Pulso
             }
         }
 
-        // Legenda do "Contra o período anterior": as duas barras desenhadas como no gráfico (a grossa nas cores das
-        // séries, a fina cinza) e o nome do período de cada uma
+        // Legenda do "Contra o período anterior", no mesmo desenho das outras legendas (quadradinho de 10 px + nome): os
+        // quadradinhos das cores das séries, lado a lado, com o nome do período escolhido, e o cinza com o do anterior.
+        // (A primeira versão era uma barrinha grossa de duas cores e uma fina cinza; o dono achou ruim, 09/12/2026.)
         class LegendaDePeriodos : Linha
         {
             public List<Color> Cores; public string Agora, Antes;
-            public override float Altura(Configuracoes j, float w) { return j.E(8) + j.peq.Linha + j.E(10); }
+            public override float Altura(Configuracoes j, float w) { return j.E(10) + j.peq.Linha + j.E(10); }
             public override void Desenhar(Configuracoes j, Graphics g, float x, float y, float w, float h)
             {
-                float xx = x + j.E(12), yy = y + j.E(8), meio = yy + j.peq.Linha / 2, lb = j.E(18);
-                var grossa = new RectangleF(xx, meio - j.E(3), lb, j.E(6));
-                using (var p = Arred(grossa, j.E(3)))
-                {
-                    if (Cores.Count <= 1)
-                        using (var b = new SolidBrush(Cores.Count == 1 ? Cores[0] : j.c.Accent)) g.FillPath(b, p);
-                    else
-                        using (var b = new LinearGradientBrush(new PointF(grossa.X, 0), new PointF(grossa.Right, 0), Cores[0], Cores[Cores.Count - 1]))
-                        {
-                            // Faixas de cor cheia, uma por série, sem degradê entre elas
-                            var cores = new List<Color>(); var pos = new List<float>();
-                            for (int i = 0; i < Cores.Count; i++) { cores.Add(Cores[i]); pos.Add((float)i / Cores.Count); cores.Add(Cores[i]); pos.Add((float)(i + 1) / Cores.Count); }
-                            b.InterpolationColors = new ColorBlend { Colors = cores.ToArray(), Positions = pos.ToArray() };
-                            g.FillPath(b, p);
-                        }
-                }
+                float xx = x + j.E(12), yy = y + j.E(10), q = j.E(10), topo = yy + (j.peq.Linha - q) / 2;
                 var tinta = Sobre(j.c.Text2, j.c.Group);
-                Tx.Linha(g, j.peq, Agora, tinta, j.c.Group, xx + lb + j.E(6), yy, Tx.Alinhar.Esquerda, 0);
-                xx += lb + j.E(6) + Tx.Largura(j.peq, Agora) + j.E(18);
-                j.Preencher(g, new RectangleF(xx, meio - j.E(1.5f), lb, j.E(3)), j.E(1.5f), CorOutros(j.Escuro));
-                Tx.Linha(g, j.peq, Antes, tinta, j.c.Group, xx + lb + j.E(6), yy, Tx.Alinhar.Esquerda, x + w - j.E(12) - (xx + lb + j.E(6)));
+                var cores = Cores.Count > 0 ? Cores : new List<Color> { j.c.Accent };
+                foreach (var cor in cores) { j.Preencher(g, new RectangleF(xx, topo, q, q), j.E(2.5f), cor); xx += q + j.E(3); }
+                xx += j.E(3);
+                Tx.Linha(g, j.peq, Agora, tinta, j.c.Group, xx, yy, Tx.Alinhar.Esquerda, 0);
+                xx += Tx.Largura(j.peq, Agora) + j.E(16);
+                j.Preencher(g, new RectangleF(xx, topo, q, q), j.E(2.5f), CorOutros(j.Escuro));
+                Tx.Linha(g, j.peq, Antes, tinta, j.c.Group, xx + j.E(16), yy, Tx.Alinhar.Esquerda, x + w - j.E(12) - (xx + j.E(16)));
             }
         }
 
