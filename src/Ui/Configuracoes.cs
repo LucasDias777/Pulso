@@ -105,11 +105,12 @@ namespace Pulso
         class Alvo { public RectangleF R; public string Id; public Action Clique; public Action<float> Arrastar; public bool NoCorpo; }
         readonly List<Alvo> alvos = new List<Alvo>();
         string sobre;
-        // Dica: a explicação de um campo aparece num balão ao parar o cursor na linha dele (pedido do dono, 09/12/2026:
-        // nada de texto de explicação ocupando a janela). Cada pintura anota as linhas que têm explicação
+        // Dica: a explicação de um campo aparece num balão 2 segundos depois de o cursor entrar na linha dele (pedido do
+        // dono, 09/12/2026: nada de texto de explicação ocupando a janela, e o balão sem pressa, para não pipocar
+        // enquanto o cursor só passa). Cada pintura anota as linhas que têm explicação
         class Dica { public RectangleF R; public string Texto; }
         readonly List<Dica> dicas = new List<Dica>();
-        readonly Timer dicaEspera = new Timer { Interval = 450 };
+        readonly Timer dicaEspera = new Timer { Interval = 2000 };
         string dicaTexto;        // explicação da linha sob o cursor (nulo = nenhuma)
         RectangleF dicaLinha;
         Point dicaEm;            // onde o cursor estava: o balão abre ali e fica parado
@@ -252,6 +253,7 @@ namespace Pulso
 
             DesenharToast(g);
             DesenharDica(g);
+            AndarDeslizes();
         }
 
         void Registrar(RectangleF r, string id, Action clique, bool noCorpo, Action<float> arrastar = null)
@@ -508,8 +510,8 @@ namespace Pulso
             if (estava && !IsDisposed) Invalidate();
         }
 
-        // O cursor andou: acha a linha com explicação debaixo dele. Entrou numa linha nova, o balão espera um instante
-        // (ou troca na hora, se já havia um à mostra); na mesma linha, fica como está
+        // O cursor andou: acha a linha com explicação debaixo dele. Entrou numa linha nova, o balão de antes sai e o
+        // dela espera os 2 segundos, sempre; na mesma linha, fica como está
         void AtualizarDica(Point p)
         {
             Dica d = null;
@@ -521,11 +523,11 @@ namespace Pulso
                 if (!dicaVisivel) dicaEm = p;
                 return;
             }
-            bool trocar = dicaVisivel;
-            dicaTexto = d.Texto; dicaLinha = d.R; dicaEm = p; dicaCalada = false;
+            bool estava = dicaVisivel;
+            dicaTexto = d.Texto; dicaLinha = d.R; dicaEm = p; dicaCalada = false; dicaVisivel = false;
             dicaEspera.Stop();
-            if (trocar) Invalidate();
-            else dicaEspera.Start();
+            dicaEspera.Start();
+            if (estava) Invalidate();
         }
 
         // ---------- conteúdo: seções, grupos e linhas ----------

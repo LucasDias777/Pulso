@@ -369,13 +369,58 @@ namespace Pulso
         }
 
         // Abas dentro de uma página (o SelectorBar do Windows 11): o texto e um traço na cor de destaque sob a escolhida
+        // O traço da aba escolhida DESLIZA até a nova em vez de saltar (pedido do dono, 09/12/2026). Por conjunto de abas:
+        // de onde o traço saiu, para onde vai, onde está e quando começou
+        class Deslize { public float De, Para, Atual; public double Inicio; public bool Novo; public RectangleF Linha; }
+        readonly Dictionary<string, Deslize> deslizes = new Dictionary<string, Deslize>();
+        System.Windows.Forms.Timer deslizeRelogio;
+        const double DeslizeMs = 240;
+        // O relógio do Windows anda de 15 em 15 ms: com ele o traço avançava aos trancos
+        static readonly System.Diagnostics.Stopwatch cronometro = System.Diagnostics.Stopwatch.StartNew();
+
+        // Centro do traço nesta pintura. A primeira pintura de um conjunto põe o traço direto no lugar; quando o alvo
+        // muda, o relógio só começa no FIM da pintura (AndarDeslizes): a primeira pintura da vista nova monta os
+        // gráficos e demora, e contando dela o traço já apareceria no meio do caminho
+        float CentroDoTraco(string id, float alvo, RectangleF linha)
+        {
+            Deslize d;
+            if (!deslizes.TryGetValue(id, out d)) { d = new Deslize { De = alvo, Para = alvo, Atual = alvo }; deslizes[id] = d; }
+            d.Linha = linha;
+            if (Math.Abs(d.Para - alvo) > 0.5f) { d.De = d.Atual; d.Para = alvo; d.Novo = true; }
+            if (d.Novo || d.Atual == d.Para) return d.Atual;
+            double t = (cronometro.Elapsed.TotalMilliseconds - d.Inicio) / DeslizeMs;
+            if (t >= 1) d.Atual = d.Para;
+            else d.Atual = (float)(d.De + (d.Para - d.De) * (1 - Math.Pow(1 - t, 3)));   // rápido no começo, suave na chegada
+            return d.Atual;
+        }
+
+        // No fim de cada pintura: dá a partida nos traços que mudaram de alvo e mantém o relógio só enquanto algum anda.
+        // O relógio repinta só a faixa das abas, não a janela inteira
+        void AndarDeslizes()
+        {
+            bool andando = false;
+            foreach (var d in deslizes.Values)
+            {
+                if (d.Novo) { d.Novo = false; d.Inicio = cronometro.Elapsed.TotalMilliseconds; }
+                if (d.Atual != d.Para) andando = true;
+            }
+            if (!andando) { if (deslizeRelogio != null) deslizeRelogio.Stop(); return; }
+            if (deslizeRelogio == null)
+            {
+                deslizeRelogio = new System.Windows.Forms.Timer { Interval = 15 };
+                deslizeRelogio.Tick += delegate { foreach (var d in deslizes.Values) if (d.Atual != d.Para) Invalidate(Rectangle.Ceiling(d.Linha)); };
+                FormClosed += delegate { deslizeRelogio.Dispose(); };
+            }
+            deslizeRelogio.Start();
+        }
+
         class Abas : Linha
         {
             public string Id; public string[] Opcoes; public int Sel; public Action<int> Mudou;
             public override float Altura(Configuracoes j, float w) { return j.E(40); }
             public override void Desenhar(Configuracoes j, Graphics g, float x, float y, float w, float h)
             {
-                float xx = x;
+                float xx = x, centro = 0, base_ = 0;
                 for (int i = 0; i < Opcoes.Length; i++)
                 {
                     int idx = i;
@@ -386,10 +431,13 @@ namespace Pulso
                     Color fundo = j.c.Pane;
                     if (sob) { fundo = Sobre(j.c.Hover, j.c.Pane); j.Preencher(g, r, j.E(6), fundo); }
                     Tx.Linha(g, estilo, Opcoes[i], i == Sel || sob ? j.c.Text : Sobre(j.c.Text2, j.c.Pane), fundo, r.X + r.Width / 2, r.Y + (r.Height - estilo.Linha) / 2 - j.E(2), Tx.Alinhar.Centro, 0);
-                    if (i == Sel) j.Preencher(g, new RectangleF(r.X + r.Width / 2 - j.E(9), r.Bottom - j.E(3), j.E(18), j.E(3)), j.E(1.5f), j.c.Accent);
+                    if (i == Sel) { centro = r.X + r.Width / 2; base_ = r.Bottom; }
                     else j.Registrar(r, id, delegate { Mudou(idx); j.Invalidate(); }, true);
                     xx += r.Width + j.E(4);
                 }
+                // O traço por último, para passar por cima do realce de quem está sob o cursor enquanto desliza
+                float cx = j.CentroDoTraco(Id, centro, new RectangleF(x, y, w, h));
+                j.Preencher(g, new RectangleF(cx - j.E(9), base_ - j.E(3), j.E(18), j.E(3)), j.E(1.5f), j.c.Accent);
             }
         }
 
