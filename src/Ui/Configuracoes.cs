@@ -1167,23 +1167,24 @@ namespace Pulso
                 Id = "procurar", Texto = st == Atualizacao.Situacao.Procurando ? "Procurando…".T() : st == Atualizacao.Situacao.Baixando ? "Instalando…".T() : "Procurar atualização".T(),
                 Desativado = ocupado, Clique = delegate { Atualizacao.Procurar(true); },
             });
-            var acoes = I("", new Botoes { Itens = botoes });
-            l.Add(acoes);
-            string texto;
+            // O RESULTADO da procura fica escrito na linha, à esquerda dos botões (pedido do dono, 09/12/2026: depois de
+            // clicar em Procurar, a resposta não pode ficar escondida numa dica). Na dica fica só a explicação: de quanto
+            // em quanto tempo o Pulso procura sozinho ou, com versão nova, o que o Instalar faz. O erro continua embaixo
+            string resultado = null, dica = "O Pulso procura sozinho 2 minutos depois de abrir e a cada 12 horas, sem interromper você.".T();
             switch (st)
             {
                 case Atualizacao.Situacao.Disponivel:
-                    texto = (Atualizacao.PeloDownload ? "Versão nova no GitHub ({0}). Instalar atualização baixa e reabre o Pulso em alguns segundos."
-                        : "Versão nova no GitHub ({0}). Instalar atualização baixa, compila e reabre o Pulso em alguns segundos.").T(Atualizacao.Detalhe.T());
+                    resultado = "Versão nova no GitHub ({0}).".T(Atualizacao.Detalhe.T());
+                    dica = (Atualizacao.PeloDownload ? "Instalar atualização baixa e reabre o Pulso em alguns segundos."
+                        : "Instalar atualização baixa, compila e reabre o Pulso em alguns segundos.").T();
                     break;
-                case Atualizacao.Situacao.Baixando: texto = "Baixando a versão nova…".T(); break;
-                case Atualizacao.Situacao.EmDia: texto = "Você está com a versão mais recente.".T(); break;
-                case Atualizacao.Situacao.Erro: texto = Atualizacao.Detalhe.T(); break;
-                case Atualizacao.Situacao.Procurando: texto = "Consultando o GitHub…".T(); break;
-                default: texto = "O Pulso procura sozinho 2 minutos depois de abrir e a cada 12 horas, sem interromper você.".T(); break;
+                case Atualizacao.Situacao.Baixando: resultado = "Baixando a versão nova…".T(); break;
+                case Atualizacao.Situacao.EmDia: resultado = "Você está com a versão mais recente.".T(); break;
+                case Atualizacao.Situacao.Procurando: resultado = "Consultando o GitHub…".T(); break;
             }
-            if (st == Atualizacao.Situacao.Erro) l.Add(L(texto));
-            else { versao.Ajuda = texto; acoes.Ajuda = texto; }
+            l.Add(new Item { Dica = resultado != null, Rotulo = resultado ?? "", C = new Botoes { Itens = botoes }, Ajuda = dica });
+            versao.Ajuda = dica;
+            if (st == Atualizacao.Situacao.Erro) l.Add(L(Atualizacao.Detalhe.T()));
             return l;
         }
 
