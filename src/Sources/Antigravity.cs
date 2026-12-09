@@ -44,7 +44,7 @@ namespace Pulso
                 if (l != null) { ponteJaLeu = true; return l; }
             }
             else if (ponteJaLeu)
-                throw new SemLeitura("O Antigravity está fechado — última leitura mantida", TimeSpan.FromMinutes(5));
+                throw new SemLeitura("O Antigravity está fechado; última leitura mantida", TimeSpan.FromMinutes(5));
 
             // 3. Sessão Google
             string plano = null;
@@ -255,7 +255,7 @@ namespace Pulso
                 if (tiers != null && tiers.Length > 0) return Json.Str(tiers.FirstOrDefault(t => Json.Bool(t, "isDefault") == true) ?? tiers[0], "name") ?? "Gemini";
                 return "Gemini";
             }
-            catch (SemLeitura e) { if (e.Credencial) throw new SemLeitura("A sessão Google do Antigravity foi recusada — entre de novo no Antigravity", TimeSpan.FromMinutes(10), true); return null; }
+            catch (SemLeitura e) { if (e.Credencial) throw new SemLeitura("A sessão Google do Antigravity foi recusada; entre de novo no Antigravity", TimeSpan.FromMinutes(10), true); return null; }
             catch (Exception e) { Log.Info("antigravity: loadCodeAssist falhou (" + Raiz(e).Message + ")"); return null; }
         }
 

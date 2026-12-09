@@ -809,7 +809,7 @@ namespace Pulso
                         {
                             string texto = Atalhos.Texto(mods, (int)tecla);
                             return trocou ? "Pronto: {0} mostra e oculta a cápsula.".T(texto)
-                                : "{0} já é usado pelo Windows ou por outro programa — o atalho anterior continua valendo.".T(texto);
+                                : "{0} já é usado pelo Windows ou por outro programa; o atalho anterior continua valendo.".T(texto);
                         };
                         salvoEm = DateTime.UtcNow;
                         Invalidate();
@@ -823,7 +823,7 @@ namespace Pulso
                     Clique = delegate
                     {
                         avisoAtalho = app.TrocarAtalho(Atalhos.PadraoMods, Atalhos.PadraoTecla) ? null
-                            : (Func<string>)(() => "{0} está em uso por outro programa — o atalho anterior continua valendo.".T(Atalhos.Texto(Atalhos.PadraoMods, Atalhos.PadraoTecla)));
+                            : (Func<string>)(() => "{0} está em uso por outro programa; o atalho anterior continua valendo.".T(Atalhos.Texto(Atalhos.PadraoMods, Atalhos.PadraoTecla)));
                         salvoEm = DateTime.UtcNow;
                         Invalidate();
                     },
@@ -979,7 +979,7 @@ namespace Pulso
                 var p = Estado.Copia(info.Id);
                 bool ligado = cfg.Ativo(info.Id);
                 string detalhe = !p.Presente ? Util.Maiuscula(p.Ausencia.T())
-                    : !ligado && p.Janelas.Count == 0 ? "Instalado neste computador — ative para ler o consumo".T() : Status(p);
+                    : !ligado && p.Janelas.Count == 0 ? "Instalado neste computador; ative para ler o consumo".T() : Status(p);
                 if (p.Presente && p.Detalhe != null) detalhe = p.Detalhe.T() + (detalhe != null ? " · " + detalhe : "");
                 var conta = new Conta
                 {
@@ -1128,16 +1128,16 @@ namespace Pulso
                     // Continua à vista só o que a pessoa precisa ler na hora: como gravar, o resultado da gravação e o erro
                     gravandoAtalho ? L("Pressione a combinação: Ctrl, Alt, Shift ou Win com outra tecla, ou uma tecla de F1 a F24. Esc cancela.".T())
                         : avisoAtalho != null ? L(avisoAtalho())
-                        : cfg.Atalho && !app.AtalhoAtivo ? L("{0} está em uso por outro programa — grave outra combinação.".T(cfg.AtalhoTexto)) : null),
+                        : cfg.Atalho && !app.AtalhoAtivo ? L("{0} está em uso por outro programa; grave outra combinação.".T(cfg.AtalhoTexto)) : null),
                 B("Notificações".T(),
                     I("Avisos de renovação".T(), NovaChave("renovacao", cfg.AvisoRenovacao, v => cfg.AvisoRenovacao = v)),
                     D("Mostra um cartão ao lado da cápsula quando o Claude ou o Codex renova uma janela depois de pelo menos 10% de uso. O cartão aparece mesmo com a cápsula oculta.".T()),
                     I("Aviso de limite".T(), NovaChave("limite", cfg.AvisoLimite, v => cfg.AvisoLimite = v)),
-                    D("Avisa quando uma janela chega a 80%, a 95% e ao limite, uma vez por janela — sempre pelo valor exato, nunca pela estimativa.".T()),
+                    D("Avisa quando uma janela chega a 80%, a 95% e ao limite, uma vez por janela; sempre pelo valor exato, nunca pela estimativa.".T()),
                     I("Aviso de ritmo".T(), NovaChave("ritmo", cfg.AvisoRitmo, v => cfg.AvisoRitmo = v)),
-                    D("Avisa quando, no ritmo dos últimos 30 minutos, a sessão de 5 horas vai acabar antes de renovar — com tempo de desacelerar antes dos avisos de 80% e 95%. Uma vez por sessão.".T()),
+                    D("Avisa quando, no ritmo dos últimos 30 minutos, a sessão de 5 horas vai acabar antes de renovar, com tempo de desacelerar antes dos avisos de 80% e 95%. Uma vez por sessão.".T()),
                     I("Sessão terminou".T(), NovaChave("fim", cfg.AvisoSessaoFim, v => cfg.AvisoSessaoFim = v)),
-                    D("Avisa quando o Claude ou o Codex termina uma resposta que levou pelo menos 10 segundos — a não ser que você já esteja na janela dela. Clicar no cartão leva até a janela.".T()),
+                    D("Avisa quando o Claude ou o Codex termina uma resposta que levou pelo menos 10 segundos, a não ser que você já esteja na janela dela. Clicar no cartão leva até a janela.".T()),
                     I("Sessão esperando você".T(), NovaChave("espera", cfg.AvisoSessaoEspera, v => cfg.AvisoSessaoEspera = v)),
                     D("Avisa quando uma sessão para e pede a sua resposta (permissão, pergunta).".T()),
                     I("Som dos avisos".T(), NovaChave("som", cfg.SomAvisos, v => cfg.SomAvisos = v)),
@@ -1299,8 +1299,8 @@ namespace Pulso
         {
             Func<double?, string> pct = v => v.HasValue ? Math.Round(v.Value * 100).ToString("0", Idioma.Cultura) + "%" : "—";
             var u = Limites.DoEstado(r.Provedor);
-            if (u == null) return "Agora — sem leitura do {0}.".T(NomeNoLimite(r.Provedor));
-            string t = "Agora — 5h {0}, semana {1}".T(pct(u.Sessao), pct(u.Semana));
+            if (u == null) return "Agora: sem leitura do {0}.".T(NomeNoLimite(r.Provedor));
+            string t = "Agora: 5h {0}, semana {1}".T(pct(u.Sessao), pct(u.Semana));
             var b = Limites.Avaliar(new[] { r }, r.Provedor, r.Pasta, u, DateTime.UtcNow);
             if (b != null) t += " (" + (Limites.Liberado ? "acima do limite, liberado".T() : "parado".T()) + (b.Renova.HasValue ? ", " + Texto.Renova(b.Renova) : "") + ")";
             return t;

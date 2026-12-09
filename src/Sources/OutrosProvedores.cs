@@ -121,7 +121,7 @@ namespace Pulso
                 }
                 tok = token; fonte = "GitHub CLI";
             }
-            if (string.IsNullOrEmpty(tok)) throw new SemLeitura("Rode gh auth login — o Pulso usa a sessão do GitHub CLI", TimeSpan.FromMinutes(10), true);
+            if (string.IsNullOrEmpty(tok)) throw new SemLeitura("Rode gh auth login; o Pulso usa a sessão do GitHub CLI", TimeSpan.FromMinutes(10), true);
 
             var req = new HttpRequestMessage(HttpMethod.Get, "https://api.github.com/copilot_internal/user");
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tok);
@@ -239,7 +239,7 @@ namespace Pulso
             double? lim = Json.Num(od, "limit"), us = Json.Num(od, "used");
             if (Json.Bool(od, "enabled") == true && lim > 0 && us.HasValue) l.Janelas.Add(Util.J("on_demand", "Sob demanda", us.Value / lim.Value, reset));
             if (l.Janelas.Count == 0)
-                l.Detalhe = Json.Bool(o, "isUnlimited") == true ? "Ilimitado no plano {0} — nada para medir".T(plano ?? "atual".T()) : "O plano {0} ainda não tem nada para medir".T(plano ?? "atual".T());
+                l.Detalhe = Json.Bool(o, "isUnlimited") == true ? "Ilimitado no plano {0}; nada para medir".T(plano ?? "atual".T()) : "O plano {0} ainda não tem nada para medir".T(plano ?? "atual".T());
             return l;
         }
     }
@@ -340,7 +340,7 @@ namespace Pulso
             req.Headers.Accept.ParseAdd("application/json");
             var o = Json.Parse(Enviar(req));
             double codigo = Json.Num(o, "code") ?? 0;
-            if (codigo == 401 || codigo == 403) throw new SemLeitura("O z.ai recusou a chave — renove-a na ferramenta que a guarda", TimeSpan.FromMinutes(10), true);
+            if (codigo == 401 || codigo == 403) throw new SemLeitura("O z.ai recusou a chave; renove-a na ferramenta que a guarda", TimeSpan.FromMinutes(10), true);
             if (Json.Bool(o, "success") == false && codigo != 200) throw new SemLeitura("O monitor do z.ai recusou o pedido ({0})".T(codigo));
             var l = new Leitura { Fonte = fonte, Plano = Util.Maiuscula(Json.Str(o, "data", "level")) };
             foreach (var w in Json.Arr(o, "data", "limits") ?? new object[0])
@@ -423,8 +423,8 @@ namespace Pulso
             catch (SemLeitura e)
             {
                 if (!e.Credencial) throw;
-                if (expira.HasValue && expira.Value <= DateTime.UtcNow) throw new SemLeitura("O login do OpenCode expirou — abra o OpenCode para renovar", TimeSpan.FromMinutes(10), true);
-                throw new SemLeitura(oauth ? "Sem assinatura Go nesta conta, ou o login foi recusado — rode opencode auth login" : "A chave opencode-go foi recusada ou não tem plano Go", TimeSpan.FromMinutes(10), true);
+                if (expira.HasValue && expira.Value <= DateTime.UtcNow) throw new SemLeitura("O login do OpenCode expirou; abra o OpenCode para renovar", TimeSpan.FromMinutes(10), true);
+                throw new SemLeitura(oauth ? "Sem assinatura Go nesta conta, ou o login foi recusado; rode opencode auth login" : "A chave opencode-go foi recusada ou não tem plano Go", TimeSpan.FromMinutes(10), true);
             }
             var o = Json.Parse(corpo);
             var l = new Leitura { Fonte = "OpenCode", Plano = "Go" };

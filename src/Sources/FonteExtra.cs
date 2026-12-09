@@ -130,7 +130,7 @@ namespace Pulso
             using (var resp = Http.SendAsync(req).Result)
             {
                 int c = (int)resp.StatusCode;
-                if (c == 401 || c == 403) throw new SemLeitura("Credencial recusada — entre de novo na ferramenta", TimeSpan.FromMinutes(10), true);
+                if (c == 401 || c == 403) throw new SemLeitura("Credencial recusada; entre de novo na ferramenta", TimeSpan.FromMinutes(10), true);
                 if (c == 429)
                 {
                     var ra = resp.Headers.RetryAfter;

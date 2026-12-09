@@ -195,7 +195,7 @@ namespace Pulso
             if (expira.HasValue && expira.Value <= DateTime.UtcNow.AddSeconds(30))
             {
                 tokenVencido = true;
-                Nota("Credencial vencida — o Claude Code a renova no próximo uso", true);
+                Nota("Credencial vencida; o Claude Code a renova no próximo uso", true);
                 return;
             }
             tokenVencido = false;
@@ -223,7 +223,7 @@ namespace Pulso
                 }
                 if (codigo == 401)
                 {
-                    Nota("Credencial recusada — entre de novo no Claude Code", true);
+                    Nota("Credencial recusada; entre de novo no Claude Code", true);
                     esperaAte = DateTime.UtcNow.AddMinutes(2);
                     return;
                 }
