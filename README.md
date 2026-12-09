@@ -31,7 +31,7 @@
 <p>
   <img alt="Windows 10 e 11" src="https://img.shields.io/badge/Windows-10_|_11-0078D4?style=for-the-badge" />
   <img alt=".NET Framework 4.8" src="https://img.shields.io/badge/.NET_Framework-4.8-512BD4?style=for-the-badge" />
-  <img alt="Versão 1.6.5" src="https://img.shields.io/badge/Vers%C3%A3o-1.6.5-00c46a?style=for-the-badge" />
+  <img alt="Versão 1.6.6" src="https://img.shields.io/badge/Vers%C3%A3o-1.6.6-00c46a?style=for-the-badge" />
 </p>
 
 <br/>
@@ -184,10 +184,10 @@ Medido com o Pulso aberto, o Claude trabalhando e o indicador de atividade anima
 
 | | Pulso |
 |---|---|
-| Memória em uso | ~64 MB (41 MB próprios) |
-| CPU | ~0,4% |
-| Programa no disco | 429 KB |
-| Dados salvos | ~0,3 MB |
+| Memória em uso | ~60 MB (41 MB próprios) |
+| CPU | ~0,2% |
+| Programa no disco | 590 KB |
+| Dados salvos | ~0,6 MB |
 
 A cápsula só redesenha quando algo muda: 60 quadros por segundo durante a animação de abrir, 10 por segundo com um agente trabalhando e nenhum quando está tudo parado.
 
