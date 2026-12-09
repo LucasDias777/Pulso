@@ -41,9 +41,11 @@ namespace Pulso
             { "{0}: 100% dos tokens deste período.", "{0}: 100% of this period's tokens.", "{0}: 100% de los tokens de este período." },
             { "Contra o período anterior", "Vs. the previous period", "Frente al período anterior" },
             { "novo", "new", "nuevo" },
-            { "Colorida = hoje até agora · cinza = ontem inteiro.", "Colored = today so far · gray = all of yesterday.", "Color = hoy hasta ahora · gris = ayer completo." },
-            { "Colorida = {0} · cinza = {1}, até o mesmo ponto.", "Colored = {0} · gray = {1}, up to the same point.", "Color = {0} · gris = {1}, hasta el mismo punto." },
-            { "Colorida = {0} · cinza = {1}.", "Colored = {0} · gray = {1}.", "Color = {0} · gris = {1}." },
+            { "Hoje conta até agora; ontem aparece inteiro.", "Today counts up to now; yesterday shows the whole day.", "Hoy cuenta hasta ahora; ayer aparece completo." },
+            { "Planilha (CSV)", "Spreadsheet (CSV)", "Hoja de cálculo (CSV)" },
+            { "Os números deste período, para abrir no Excel.", "This period's numbers, to open in Excel.", "Los números de este período, para abrir en Excel." },
+            { "Página no navegador", "Page in the browser", "Página en el navegador" },
+            { "O relatório pronto para imprimir ou enviar.", "The report, ready to print or send.", "El informe listo para imprimir o enviar." },
 
             // progressão
             { "Progressão", "Progress", "Progresión" },

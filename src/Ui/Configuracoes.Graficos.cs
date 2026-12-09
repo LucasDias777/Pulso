@@ -481,21 +481,17 @@ namespace Pulso
             string agrupado = new[] { "Provedor", "Modelo", "Projeto" }[relGrupo].T().ToLower(cult);
             string titulo = Relatorio.Titulo(relPeriodo, de, ate, relDesloc) + (relProvedor != null ? " · " + Relatorio.NomeProvedor(relProvedor) : "") + " · " + "Agrupado por {0}".T(agrupado);
             string nome = "graficos" + Relatorio.NomeArquivo(relPeriodo, de).Substring("consumo".Length) + "-" + new[] { "provedor", "modelo", "projeto" }[relGrupo] + (relProvedor != null ? "-" + relProvedor : "");
-            blocos.Add(B("Exportar".T(),
-                I("", new Botoes
+            blocos.Add(BA("Exportar".T(), LegendaRelatorios(), new Exportacao
+            {
+                Id = "rel-g-exp",
+                Csv = delegate { SalvarCsv(nome, () => Relatorio.CsvGraficos(dados)); },
+                Html = delegate
                 {
-                    Itens = new List<Botao>
-                    {
-                        NovoBotao("rel-g-csv", "Salvar CSV…".T(), delegate { SalvarCsv(nome, () => Relatorio.CsvGraficos(dados)); }),
-                        NovoBotao("rel-g-html", "Abrir no navegador".T(), delegate
-                        {
-                            int largura;
-                            string png = FotoDosGraficos(graficos, out largura);
-                            AbrirHtml(nome, () => Relatorio.HtmlGraficos(dados, titulo, png, largura));
-                        }),
-                    },
-                }),
-                L(LegendaRelatorios())));
+                    int largura;
+                    string png = FotoDosGraficos(graficos, out largura);
+                    AbrirHtml(nome, () => Relatorio.HtmlGraficos(dados, titulo, png, largura));
+                },
+            }));
             return blocos;
         }
 
@@ -504,8 +500,10 @@ namespace Pulso
         string FotoDosGraficos(List<Bloco> blocos, out int largura)
         {
             var guardados = alvos.ToList();
+            var dicasGuardadas = dicas.ToList();
             string cursor = sobre;
             sobre = null;
+            paraExportar = true;
             try
             {
                 float w = Corpo.Width - E(40);
@@ -528,7 +526,7 @@ namespace Pulso
                 }
             }
             catch (Exception e) { Log.Erro("desenhar gráficos para o navegador", e); largura = 0; return null; }
-            finally { alvos.Clear(); alvos.AddRange(guardados); sobre = cursor; }
+            finally { paraExportar = false; alvos.Clear(); alvos.AddRange(guardados); dicas.Clear(); dicas.AddRange(dicasGuardadas); sobre = cursor; }
         }
 
         // Os pontos de cada linha, como linhas da exportação
@@ -564,7 +562,7 @@ namespace Pulso
                 : relPeriodo == Relatorio.Periodo.Semana ? (relDesloc == 0 ? "Contra a semana passada" : "Contra a semana anterior")
                 : (relDesloc == 0 ? "Contra o mês passado" : "Contra o mês anterior");
             string cache = total.Total > 0 ? PctInteiro(total.Tokens[1], total.Total) : "—";
-            var nota = L(parcial ? "No período em curso, a comparação vai até o mesmo ponto do anterior.".T() : null);
+            string nota = parcial ? "No período em curso, a comparação vai até o mesmo ponto do anterior.".T() : null;
 
             var linha1 = new Numeros();
             if (dia)
@@ -573,7 +571,7 @@ namespace Pulso
                 linha1.Itens.Add(new KeyValuePair<string, string>(contra.T(), delta));
                 linha1.Itens.Add(new KeyValuePair<string, string>("Lidos do cache".T(), cache));
                 exportar(linha1);
-                return B("Destaques".T(), linha1, nota);
+                return BA("Destaques".T(), nota, linha1);
             }
             var porDia = regs.GroupBy(r => r.Dia).Select(g => new { Dia = g.Key, T = g.Sum(r => r.L.Total) }).Where(x => x.T > 0).ToList();
             var maior = porDia.OrderByDescending(x => x.T).FirstOrDefault();
@@ -588,7 +586,7 @@ namespace Pulso
             linha2.Itens.Add(new KeyValuePair<string, string>("Lidos do cache".T(), cache));
             exportar(linha1);
             exportar(linha2);
-            return B("Destaques".T(), linha1, linha2, nota);
+            return BA("Destaques".T(), nota, linha1, linha2);
         }
 
         // Tokens do período anterior ao mostrado; no período em curso, só até o mesmo ponto (até esta hora, ou até o
@@ -638,10 +636,12 @@ namespace Pulso
                 dados.Add(new object[] { tCmp, series[i].Nome, cmp.NomeAntes, cmp.Antes[i] });
                 dados.Add(new object[] { tCmp, series[i].Nome, "Variação".T(), Variacao(cmp.Agora[i], cmp.Antes[i]) });
             }
-            string nota = hoje ? "Colorida = hoje até agora · cinza = ontem inteiro.".T()
-                : parcial ? "Colorida = {0} · cinza = {1}, até o mesmo ponto.".T(cmp.NomeAgora, cmp.NomeAntes)
-                : "Colorida = {0} · cinza = {1}.".T(cmp.NomeAgora, cmp.NomeAntes);
-            return B("Contra o período anterior".T(), cmp, L(nota));
+            // A legenda mostra as duas barras como elas são no gráfico (a grossa colorida e a fina cinza) com o nome de
+            // cada período; no "?" fica só o que as cores não dizem
+            string nota = hoje ? "Hoje conta até agora; ontem aparece inteiro.".T()
+                : parcial ? "No período em curso, a comparação vai até o mesmo ponto do anterior.".T() : null;
+            var legenda = new LegendaDePeriodos { Cores = cmp.Ordem().Select(i => series[i].Cor).Distinct().Take(3).ToList(), Agora = cmp.NomeAgora, Antes = cmp.NomeAntes };
+            return BA("Contra o período anterior".T(), nota, cmp, legenda);
         }
 
         static double?[] Acumulado(long[] v, int ultimo)
@@ -727,7 +727,7 @@ namespace Pulso
                 nota = "Tokens acumulados ao longo do mês, contra o mês anterior e a média dos 3 anteriores.";
             }
             DadosDasCurvas(dados, "Progressão".T(), cv);
-            return B("Progressão".T(), cv, L(nota.T()));
+            return BA("Progressão".T(), nota.T(), cv);
         }
 
         // No Mês: os dias de cada semana (segunda a domingo), uma linha por semana
@@ -764,7 +764,7 @@ namespace Pulso
             cv.Nomes = Enumerable.Range(0, 7).Select(i => Util.Maiuscula(seg0.AddDays(i).ToString("dddd", cult))).ToArray();
             cv.Resumo = maiorNome != null ? "Semana de maior uso: {0}, {1} tokens".T(maiorNome, Relatorio.Compacto(maior)) : null;
             DadosDasCurvas(dados, "Semanas do mês".T(), cv);
-            return B("Semanas do mês".T(), cv, L("Tokens de cada dia, uma linha por semana do mês (segunda a domingo).".T()));
+            return BA("Semanas do mês".T(), "Tokens de cada dia, uma linha por semana do mês (segunda a domingo).".T(), cv);
         }
 
         // Dia da semana × hora, somados no período; nulo se nenhum dia do período tem hora
@@ -790,8 +790,8 @@ namespace Pulso
             mapa.NomesLongos = Enumerable.Range(0, 7).Select(i => Util.Maiuscula(seg0.AddDays(i).ToString("dddd", cult))).ToArray();
             for (int d = 0; d < 7; d++)
                 for (int hr = 0; hr < 24; hr++) dados.Add(new object[] { "Quando você usa".T(), mapa.NomesLongos[d], hr.ToString("00") + ":00", mapa.V[d, hr] });
-            return B("Quando você usa".T(), mapa, L(falta ? "Tokens de cada hora, somados por dia da semana. Os dias de antes do registro por hora ficam fora do mapa.".T()
-                : "Tokens de cada hora, somados por dia da semana no período.".T()));
+            return BA("Quando você usa".T(), falta ? "Tokens de cada hora, somados por dia da semana. Os dias de antes do registro por hora ficam fora do mapa.".T()
+                : "Tokens de cada hora, somados por dia da semana no período.".T(), mapa);
         }
 
         // Os últimos 14 dias, 12 semanas ou 12 meses até o período escolhido; o clique abre a coluna
@@ -830,8 +830,8 @@ namespace Pulso
             grafico.Clicavel = i => limites[i, 1] >= PrimeiroDia;
             grafico.Abrir = i => IrPara(relDesloc - (n - 1 - i));
             string quantos = relPeriodo == Relatorio.Periodo.Dia ? "Últimos 14 dias".T() : relPeriodo == Relatorio.Periodo.Semana ? "Últimas 12 semanas".T() : "Últimos 12 meses".T();
-            return B("Tendência".T(), grafico, series.Count > 3 ? new LegendaCores { Series = series } : null,
-                L("{0} até o período escolhido. Clique numa coluna para abrir o período.".T(quantos)));
+            return BA("Tendência".T(), "{0} até o período escolhido. Clique numa coluna para abrir o período.".T(quantos),
+                grafico, series.Count > 3 ? new LegendaCores { Series = series } : null);
         }
 
         // A tabela dos gráficos: cada dia com os tokens, a barra pelo agrupamento e o modelo e o projeto principais
@@ -845,6 +845,7 @@ namespace Pulso
             var porDia = regs.GroupBy(r => r.Dia).ToDictionary(g => g.Key, g => g.ToList());
             long max = porDia.Values.Select(l => l.Sum(r => r.L.Total)).DefaultIfEmpty(0).Max();
             var linhas = new List<Linha>();
+            var usadas = new bool[series.Count];
             for (var d = de; d <= ultimo; d = d.AddDays(1))
             {
                 string chave = d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -857,6 +858,7 @@ namespace Pulso
                 var soma = Relatorio.Soma(rs);
                 var partes = new long[series.Count];
                 foreach (var r in rs) partes[indice(r)] += r.L.Total;
+                for (int i = 0; i < partes.Length; i++) if (partes[i] > 0) usadas[i] = true;
                 var data = d;
                 string nomeDia = Util.Maiuscula(d.ToString("dddd, d", cult));
                 dados.Add(new object[] { tDia, nomeDia, "Total".T(), soma.Total });
@@ -879,8 +881,10 @@ namespace Pulso
                     Abrir = delegate { Abrir(Relatorio.Periodo.Dia, data); },
                 });
             }
-            linhas.Add(L("Clique num dia para abrir.".T()));
-            return new Bloco { Secao = "Dia a dia".T(), Linhas = linhas };
+            // As barras são pintadas pelo agrupamento: a legenda diz de quem é cada cor
+            var cores = Enumerable.Range(0, series.Count).Where(i => usadas[i]).Select(i => series[i]).ToList();
+            if (cores.Count > 0) linhas.Add(new LegendaCores { Series = cores });
+            return new Bloco { Secao = "Dia a dia".T(), Ajuda = "Clique num dia para abrir.".T(), Linhas = linhas };
         }
 
         // "Opus 5.5 94% · Guelgi 80% · 1.234 respostas · ≈ US$ 300,12"
@@ -1000,6 +1004,38 @@ namespace Pulso
                     if (Antes[i] > 0) j.Preencher(g, new RectangleF(xi, yb + j.E(9), Math.Max(j.E(3), wb * Antes[i] / max), j.E(3)), j.E(1.5f), cinza);
                     yy += AltLinha(j);
                 }
+            }
+        }
+
+        // Legenda do "Contra o período anterior": as duas barras desenhadas como no gráfico (a grossa nas cores das
+        // séries, a fina cinza) e o nome do período de cada uma
+        class LegendaDePeriodos : Linha
+        {
+            public List<Color> Cores; public string Agora, Antes;
+            public override float Altura(Configuracoes j, float w) { return j.E(8) + j.peq.Linha + j.E(10); }
+            public override void Desenhar(Configuracoes j, Graphics g, float x, float y, float w, float h)
+            {
+                float xx = x + j.E(12), yy = y + j.E(8), meio = yy + j.peq.Linha / 2, lb = j.E(18);
+                var grossa = new RectangleF(xx, meio - j.E(3), lb, j.E(6));
+                using (var p = Arred(grossa, j.E(3)))
+                {
+                    if (Cores.Count <= 1)
+                        using (var b = new SolidBrush(Cores.Count == 1 ? Cores[0] : j.c.Accent)) g.FillPath(b, p);
+                    else
+                        using (var b = new LinearGradientBrush(new PointF(grossa.X, 0), new PointF(grossa.Right, 0), Cores[0], Cores[Cores.Count - 1]))
+                        {
+                            // Faixas de cor cheia, uma por série, sem degradê entre elas
+                            var cores = new List<Color>(); var pos = new List<float>();
+                            for (int i = 0; i < Cores.Count; i++) { cores.Add(Cores[i]); pos.Add((float)i / Cores.Count); cores.Add(Cores[i]); pos.Add((float)(i + 1) / Cores.Count); }
+                            b.InterpolationColors = new ColorBlend { Colors = cores.ToArray(), Positions = pos.ToArray() };
+                            g.FillPath(b, p);
+                        }
+                }
+                var tinta = Sobre(j.c.Text2, j.c.Group);
+                Tx.Linha(g, j.peq, Agora, tinta, j.c.Group, xx + lb + j.E(6), yy, Tx.Alinhar.Esquerda, 0);
+                xx += lb + j.E(6) + Tx.Largura(j.peq, Agora) + j.E(18);
+                j.Preencher(g, new RectangleF(xx, meio - j.E(1.5f), lb, j.E(3)), j.E(1.5f), CorOutros(j.Escuro));
+                Tx.Linha(g, j.peq, Antes, tinta, j.c.Group, xx + lb + j.E(6), yy, Tx.Alinhar.Esquerda, x + w - j.E(12) - (xx + lb + j.E(6)));
             }
         }
 

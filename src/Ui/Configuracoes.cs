@@ -484,6 +484,7 @@ namespace Pulso
         float LarguraDaAjuda { get { return E(8) + E(17); } }
         void DesenharAjuda(Graphics g, float x, float meio, string texto, Color fundo)
         {
+            if (paraExportar) return;
             float d = E(17);
             var r = new RectangleF((float)Math.Round(x), (float)Math.Round(meio - d / 2), d, d);
             var area = RectangleF.Inflate(r, E(3), E(3));
@@ -570,7 +571,11 @@ namespace Pulso
             public abstract void Desenhar(Configuracoes j, Graphics g, RectangleF r, Color fundo);
         }
 
-        class Bloco { public string Secao; public List<Linha> Linhas; public bool SemGrupo; }   // sem grupo: direto no painel (as abas dos Relatórios)
+        // Sem grupo: direto no painel (as abas dos Relatórios). Ajuda: a explicação do bloco, no "?" ao lado do título
+        class Bloco { public string Secao, Ajuda; public List<Linha> Linhas; public bool SemGrupo; }
+        // Desenhando os gráficos para a página do navegador: lá não há cursor, então a explicação de cada bloco volta a
+        // ser texto embaixo dele, e nenhum "?" é desenhado
+        bool paraExportar;
 
         float DesenharConteudo(Graphics g, float x, float y, float w)
         {
@@ -588,34 +593,36 @@ namespace Pulso
                 {
                     y += primeiro ? E(6) : E(18);
                     Tx.Linha(g, forte, b.Secao, c.Text, c.Pane, x + E(12), y, Tx.Alinhar.Esquerda, 0);
+                    if (b.Ajuda != null) DesenharAjuda(g, x + E(12) + Tx.Largura(forte, b.Secao) + E(8), y + forte.Linha / 2, b.Ajuda, c.Pane);
                     y += forte.Linha + E(8);
                 }
                 else if (!primeiro) y += E(14);
                 else y += E(6);
                 primeiro = false;
-                var alturas = b.Linhas.Select(l => l.Altura(this, w)).ToList();
+                var ls = paraExportar && b.Ajuda != null ? b.Linhas.Concat(new Linha[] { new Legenda { Texto = b.Ajuda } }).ToList() : b.Linhas;
+                var alturas = ls.Select(l => l.Altura(this, w)).ToList();
                 if (b.SemGrupo)
                 {
-                    for (int i = 0; i < b.Linhas.Count; i++)
+                    for (int i = 0; i < ls.Count; i++)
                     {
-                        b.Linhas[i].Desenhar(this, g, x, y, w, alturas[i]);
+                        ls[i].Desenhar(this, g, x, y, w, alturas[i]);
                         y += alturas[i];
                     }
                     continue;
                 }
-                float total = alturas.Sum() + Math.Max(0, b.Linhas.Count - 1) * E(1);
+                float total = alturas.Sum() + Math.Max(0, ls.Count - 1) * E(1);
                 var gr = new RectangleF(x, y, w, total + E(2));
                 Preencher(g, gr, E(10), c.Group);
                 Contornar(g, gr, E(10), Sobre(c.Line, c.Group), Math.Max(1, E(1)));
                 float yy = y + E(1);
-                for (int i = 0; i < b.Linhas.Count; i++)
+                for (int i = 0; i < ls.Count; i++)
                 {
                     if (i > 0)
                     {
                         using (var pen = new Pen(Sobre(c.Sep, c.Group), Math.Max(1, E(1)))) g.DrawLine(pen, x + E(1), yy, x + w - E(1), yy);
                         yy += E(1);
                     }
-                    b.Linhas[i].Desenhar(this, g, x, yy, w, alturas[i]);
+                    ls[i].Desenhar(this, g, x, yy, w, alturas[i]);
                     yy += alturas[i];
                 }
                 y += gr.Height;
@@ -995,6 +1002,8 @@ namespace Pulso
             }
             return new Bloco { Secao = secao, Linhas = l };
         }
+        // Bloco com explicação: o texto vai para o "?" do título (os Relatórios, onde as linhas são gráficos)
+        static Bloco BA(string secao, string ajuda, params Linha[] linhas) { var b = B(secao, linhas); b.Ajuda = ajuda; return b; }
         static Legenda L(string t) { return t == null ? null : new Legenda { Texto = t }; }
         static Legenda D(string t) { return t == null ? null : new Legenda { Texto = t, ViraDica = true }; }
         static Item I(string rotulo, Ctl ctl) { return new Item { Rotulo = rotulo, C = ctl }; }
@@ -1484,7 +1493,7 @@ namespace Pulso
                 }
                 grafico.Clicavel = i => dias[i] <= DateTime.Today;
                 grafico.Abrir = i => Abrir(Relatorio.Periodo.Dia, dias[i]);
-                blocos.Add(B("Por dia".T(), grafico, L("Clique num dia para ver as horas dele.".T())));
+                blocos.Add(BA("Por dia".T(), "Clique num dia para ver as horas dele.".T(), grafico));
             }
             else
             {
@@ -1506,8 +1515,8 @@ namespace Pulso
                     if (de == DateTime.Today) grafico.Destaque = DateTime.Now.Hour;
                     // O dia em que a contagem por hora começou tem uso de antes dela, que só está no total
                     bool parcial = grafico.Valores.Sum(v => v.Sum()) < total.Total * 0.98;
-                    blocos.Add(B("Por hora".T(), grafico, L(parcial ? "Parte do uso deste dia é de antes do registro por hora e aparece só no total.".T()
-                        : "Tokens em cada hora do dia, no horário deste computador.".T())));
+                    blocos.Add(BA("Por hora".T(), parcial ? "Parte do uso deste dia é de antes do registro por hora e aparece só no total.".T()
+                        : "Tokens em cada hora do dia, no horário deste computador.".T(), grafico));
                 }
             }
             if (relProvedor == null && regs.Select(r => r.Provedor).Distinct().Count() > 1)
@@ -1518,16 +1527,12 @@ namespace Pulso
             string nome = Relatorio.NomeArquivo(relPeriodo, de) + (relProvedor != null ? "-" + relProvedor : "");
             string titulo = Relatorio.Titulo(relPeriodo, de, ate, relDesloc) + (relProvedor != null ? " · " + Relatorio.NomeProvedor(relProvedor) : "");
             bool porDia = relPeriodo != Relatorio.Periodo.Dia;
-            blocos.Add(B("Exportar".T(),
-                I("", new Botoes
-                {
-                    Itens = new List<Botao>
-                    {
-                        NovoBotao("rel-csv", "Salvar CSV…".T(), delegate { SalvarCsv(nome, () => Relatorio.Csv(regs)); }),
-                        NovoBotao("rel-html", "Abrir no navegador".T(), delegate { AbrirHtml(nome, () => Relatorio.Html(regs, titulo, porDia)); }),
-                    },
-                }),
-                L(LegendaRelatorios())));
+            blocos.Add(BA("Exportar".T(), LegendaRelatorios(), new Exportacao
+            {
+                Id = "rel-exp",
+                Csv = delegate { SalvarCsv(nome, () => Relatorio.Csv(regs)); },
+                Html = delegate { AbrirHtml(nome, () => Relatorio.Html(regs, titulo, porDia)); },
+            }));
             return blocos;
         }
 
@@ -1592,6 +1597,68 @@ namespace Pulso
         }
 
         // Números grandes lado a lado: rótulo pequeno em cima, valor embaixo
+        // Exportar: dois cartões lado a lado, cada um com o ícone, o que sai e para que serve; o cartão inteiro é o botão
+        // (pedido do dono, 09/12/2026: design renovado, no lugar dos dois botões soltos à direita)
+        class Exportacao : Linha
+        {
+            public string Id; public Action Csv, Html;
+            static string[] Titulos() { return new[] { "Planilha (CSV)".T(), "Página no navegador".T() }; }
+            static string[] Textos() { return new[] { "Os números deste período, para abrir no Excel.".T(), "O relatório pronto para imprimir ou enviar.".T() }; }
+            float LarguraCartao(Configuracoes j, float w) { return (w - j.E(24) - j.E(10)) / 2; }
+            float LarguraTexto(Configuracoes j, float w) { return LarguraCartao(j, w) - j.E(12) - j.E(34) - j.E(12) - j.E(12); }
+            float AlturaCartao(Configuracoes j, float w)
+            {
+                int linhas = 1;
+                foreach (var t in Textos()) linhas = Math.Max(linhas, Tx.Quebrar(j.peq, t, LarguraTexto(j, w)).Count);
+                return j.E(12) + j.forte.Linha + j.E(2) + linhas * j.peq.Linha + j.E(12);
+            }
+            public override float Altura(Configuracoes j, float w) { return j.E(12) + AlturaCartao(j, w) + j.E(12); }
+            public override void Desenhar(Configuracoes j, Graphics g, float x, float y, float w, float h)
+            {
+                float lc = LarguraCartao(j, w), ac = AlturaCartao(j, w);
+                var titulos = Titulos(); var textos = Textos();
+                for (int i = 0; i < 2; i++)
+                {
+                    var r = new RectangleF(x + j.E(12) + i * (lc + j.E(10)), y + j.E(12), lc, ac);
+                    string id = Id + ":" + i;
+                    bool sob = j.Sobre(id);
+                    var fundo = Sobre(sob ? j.c.BtnHover : j.c.Btn, j.c.Group);
+                    j.Preencher(g, r, j.E(9), fundo);
+                    if (sob) j.Contornar(g, r, j.E(9), Sobre(Paleta.Alfa(j.c.Accent, 0.55), fundo), Math.Max(1, j.E(1)));
+                    // Ícone num quadrado na cor de destaque clara
+                    var q = new RectangleF(r.X + j.E(12), r.Y + (ac - j.E(34)) / 2, j.E(34), j.E(34));
+                    j.Preencher(g, q, j.E(8), Sobre(Paleta.Alfa(j.c.Accent, 0.16), fundo));
+                    using (var pen = new Pen(j.c.Accent, j.E(1.5f)) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
+                    {
+                        float lw = j.E(16), lh = j.E(13);
+                        var f = new RectangleF(q.X + (q.Width - lw) / 2, q.Y + (q.Height - lh) / 2, lw, lh);
+                        using (var p = Arred(f, j.E(2.5f))) g.DrawPath(pen, p);
+                        if (i == 0)
+                        {
+                            // Planilha: duas linhas e uma coluna
+                            g.DrawLine(pen, f.X, f.Y + lh / 3, f.Right, f.Y + lh / 3);
+                            g.DrawLine(pen, f.X, f.Y + 2 * lh / 3, f.Right, f.Y + 2 * lh / 3);
+                            g.DrawLine(pen, f.X + lw * 0.38f, f.Y + lh / 3, f.X + lw * 0.38f, f.Bottom);
+                        }
+                        else
+                        {
+                            // Janela do navegador: a barra de cima com dois pontinhos
+                            g.DrawLine(pen, f.X, f.Y + j.E(4.5f), f.Right, f.Y + j.E(4.5f));
+                            using (var b = new SolidBrush(j.c.Accent))
+                            {
+                                g.FillEllipse(b, f.X + j.E(2.4f), f.Y + j.E(1.6f), j.E(1.7f), j.E(1.7f));
+                                g.FillEllipse(b, f.X + j.E(5.4f), f.Y + j.E(1.6f), j.E(1.7f), j.E(1.7f));
+                            }
+                        }
+                    }
+                    float tx = q.Right + j.E(12), ty = r.Y + j.E(12);
+                    Tx.Linha(g, j.forte, titulos[i], j.c.Text, fundo, tx, ty, Tx.Alinhar.Esquerda, r.Right - j.E(12) - tx);
+                    Tx.Paragrafo(g, j.peq, textos[i], Sobre(j.c.Text2, fundo), fundo, tx, ty + j.forte.Linha + j.E(2), LarguraTexto(j, w));
+                    j.Registrar(r, id, i == 0 ? Csv : Html, true);
+                }
+            }
+        }
+
         class Numeros : Linha
         {
             public List<KeyValuePair<string, string>> Itens = new List<KeyValuePair<string, string>>();
