@@ -14,6 +14,7 @@ namespace Pulso
         Seguidor seguidor;
         DateTime ultimoEvento = DateTime.MinValue;
         readonly Dictionary<string, string> pastaDaSessao = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        readonly HashSet<string> foraDeTarefa = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // sessões cuja última tarefa terminou
         static readonly Regex IdNoNome = new Regex(@"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$", RegexOptions.IgnoreCase);
 
         public event Action LimiteAtingido;     // a conta bateu o limite: a fonte pede a leitura do servidor na hora
@@ -71,11 +72,29 @@ namespace Pulso
                 if (cwd != null) lock (pastaDaSessao) pastaDaSessao[id] = cwd;
             }
 
+            // Trabalhando só DENTRO de uma tarefa (do task_started ao task_complete/turn_aborted). Fora dela o Codex também
+            // grava: abrir a conversa ou trocar modelo/esforço no app põe um thread_settings_applied no arquivo, e a
+            // cápsula girava até 10 min com o Codex parado. Depois de um fim, só um começo de tarefa (task_started, ou o
+            // turn_context que abre toda tarefa) volta a contar; a sessão que o Pulso pegou no meio da tarefa, sem ter
+            // visto o começo, segue contando qualquer linha, menos a de configurações
             Atividade? estado = null;
-            if (linha.IndexOf("\"task_complete\"", StringComparison.Ordinal) >= 0 ||
-                linha.IndexOf("\"turn_aborted\"", StringComparison.Ordinal) >= 0) estado = Atividade.Concluida;
-            else if (linha.IndexOf("\"event_msg\"", StringComparison.Ordinal) >= 0 ||
-                     linha.IndexOf("\"response_item\"", StringComparison.Ordinal) >= 0) estado = Atividade.Trabalhando;
+            if (linha.IndexOf("\"thread_settings_applied\"", StringComparison.Ordinal) < 0)
+            {
+                bool fim = linha.IndexOf("\"task_complete\"", StringComparison.Ordinal) >= 0 ||
+                           linha.IndexOf("\"turn_aborted\"", StringComparison.Ordinal) >= 0;
+                bool parada;
+                lock (foraDeTarefa)
+                {
+                    if (fim) foraDeTarefa.Add(id);
+                    else if (linha.IndexOf("\"task_started\"", StringComparison.Ordinal) >= 0 ||
+                             linha.IndexOf("\"turn_started\"", StringComparison.Ordinal) >= 0 ||
+                             linha.IndexOf("\"turn_context\"", StringComparison.Ordinal) >= 0) foraDeTarefa.Remove(id);
+                    parada = foraDeTarefa.Contains(id);
+                }
+                if (fim) estado = Atividade.Concluida;
+                else if (!parada && (linha.IndexOf("\"event_msg\"", StringComparison.Ordinal) >= 0 ||
+                                     linha.IndexOf("\"response_item\"", StringComparison.Ordinal) >= 0)) estado = Atividade.Trabalhando;
+            }
 
             bool mudou = false, comJanelas;
             if (linha.IndexOf("\"rate_limits\"", StringComparison.Ordinal) >= 0)
