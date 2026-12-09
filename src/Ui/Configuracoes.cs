@@ -105,16 +105,15 @@ namespace Pulso
         class Alvo { public RectangleF R; public string Id; public Action Clique; public Action<float> Arrastar; public bool NoCorpo; }
         readonly List<Alvo> alvos = new List<Alvo>();
         string sobre;
-        // Dica: a explicação de um campo aparece num balão 1,2 segundo depois de o cursor entrar na linha dele (pedido do
-        // dono, 09/12/2026: nada de texto de explicação ocupando a janela, e o balão sem pressa, para não pipocar
-        // enquanto o cursor só passa). Cada pintura anota as linhas que têm explicação
-        class Dica { public RectangleF R; public string Texto; }
+        // Dica: a explicação de um campo fica num "?" ao lado do nome dele, e abre num balão em cima do "?" quando o
+        // cursor entra nele; saiu, o balão some (pedido do dono, 09/12/2026: como o "!" que explica campo no Guelgi,
+        // em vez da explicação escrita na janela ou de um balão na linha inteira). Cada pintura anota os "?" desenhados
+        class Dica { public RectangleF R, Icone; public string Texto; }   // R = área sensível (o "?" com uma folga)
         readonly List<Dica> dicas = new List<Dica>();
-        readonly Timer dicaEspera = new Timer { Interval = 1200 };
-        string dicaTexto;        // explicação da linha sob o cursor (nulo = nenhuma)
-        RectangleF dicaLinha;
-        Point dicaEm;            // onde o cursor estava: o balão abre ali e fica parado
-        bool dicaVisivel, dicaCalada;   // calada: clicou na linha; só volta ao sair dela e entrar de novo
+        readonly Timer dicaEspera = new Timer { Interval = 150 };   // o mesmo instante da entrada do balão no Guelgi
+        string dicaTexto;        // explicação do "?" sob o cursor (nulo = nenhum)
+        RectangleF dicaLinha, dicaIcone;
+        bool dicaVisivel;
         Alvo segurando;
         bool gravandoAtalho;
         Func<string> avisoAtalho; // montado na hora de desenhar, para seguir o idioma
@@ -162,7 +161,7 @@ namespace Pulso
             };
             relogio.Start();
             FormClosed += delegate { relogio.Dispose(); if (Atalhos.Gravando) Atalhos.Cancelar(); };
-            dicaEspera.Tick += delegate { dicaEspera.Stop(); if (dicaTexto != null && !dicaCalada) { dicaVisivel = true; Invalidate(); } };
+            dicaEspera.Tick += delegate { dicaEspera.Stop(); if (dicaTexto != null) { dicaVisivel = true; Invalidate(); } };
             FormClosed += delegate { dicaEspera.Dispose(); };
             Deactivate += delegate { EsconderDica(); };
             Estado.Mudou += AoMudarEstado;
@@ -480,60 +479,86 @@ namespace Pulso
             if (op > 0.5) Tx.Linha(g, peq, txt, Sobre(Color.FromArgb((int)(c.Text2.A * op), c.Text2), fundo), fundo, r.X + E(10), r.Y + E(5), Tx.Alinhar.Esquerda, 0);
         }
 
-        // Balão da dica: por cima de tudo, perto de onde o cursor parou, sem sair da janela
+        // O "?" de ajuda: círculo de 17 px na cor de destaque bem clara, logo depois do nome do campo. Anota a área para
+        // o cursor; com o cursor em cima, acende
+        float LarguraDaAjuda { get { return E(8) + E(17); } }
+        void DesenharAjuda(Graphics g, float x, float meio, string texto, Color fundo)
+        {
+            float d = E(17);
+            var r = new RectangleF((float)Math.Round(x), (float)Math.Round(meio - d / 2), d, d);
+            var area = RectangleF.Inflate(r, E(3), E(3));
+            bool aceso = dicaTexto == texto && dicaLinha == area;
+            var miolo = Sobre(Paleta.Alfa(c.Accent, aceso ? 0.26 : 0.12), fundo);
+            Preencher(g, r, d / 2, miolo);
+            Contornar(g, r, d / 2, Sobre(Paleta.Alfa(c.Accent, aceso ? 0.9 : 0.46), miolo), Math.Max(1, E(1)));
+            using (var p = new GraphicsPath())
+            using (var familia = new FontFamily("Segoe UI"))
+            {
+                p.AddString("?", familia, (int)FontStyle.Bold, E(11.5f), PointF.Empty, StringFormat.GenericTypographic);
+                var b = p.GetBounds();
+                using (var m = new Matrix()) { m.Translate(r.X + d / 2 - (b.X + b.Width / 2), r.Y + d / 2 - (b.Y + b.Height / 2)); p.Transform(m); }
+                using (var tinta = new SolidBrush(c.Accent)) g.FillPath(tinta, p);
+            }
+            dicas.Add(new Dica { R = area, Icone = r, Texto = texto });
+        }
+
+        // Balão da dica: escuro nos dois temas e com a setinha apontando para o "?", como no Guelgi; em cima do "?" e
+        // centrado nele, embaixo quando não cabe em cima, sempre dentro da janela
         void DesenharDica(Graphics g)
         {
             if (!dicaVisivel || dicaTexto == null) return;
-            float margem = E(11), topo = E(8);
-            var linhas = Tx.Quebrar(peq, dicaTexto, E(300));
+            // O "?" saiu do lugar com o balão aberto (a tela mudou sem o cursor andar): o balão vai junto
+            bool existe = false;
+            foreach (var d in dicas) if (d.R == dicaLinha && d.Texto == dicaTexto) { existe = true; break; }
+            if (!existe) { dicaTexto = null; dicaVisivel = false; return; }
+            float margem = E(11), topo = E(8), seta = E(6), folga = E(3);
+            var linhas = Tx.Quebrar(peq, dicaTexto, E(270));
             float larg = 0;
             foreach (var l in linhas) larg = Math.Max(larg, Tx.Largura(peq, l));
             float w = (float)Math.Ceiling(larg + 2 * margem), h = (float)Math.Ceiling(linhas.Count * peq.Linha + 2 * topo);
-            float x = dicaEm.X + E(14), y = dicaEm.Y + E(20);
-            if (x + w > ClientSize.Width - E(8)) x = ClientSize.Width - E(8) - w;
-            if (x < E(8)) x = E(8);
-            if (y + h > ClientSize.Height - E(8)) y = dicaEm.Y - E(10) - h;
-            if (y < E(8)) y = E(8);
+            float cx = dicaIcone.X + dicaIcone.Width / 2;
+            float x = Math.Max(E(8), Math.Min(ClientSize.Width - E(8) - w, cx - w / 2));
+            bool abaixo = dicaIcone.Y - folga - seta - h < E(8);
+            float y = abaixo ? dicaIcone.Bottom + folga + seta : dicaIcone.Y - folga - seta - h;
             var r = new RectangleF((float)Math.Round(x), (float)Math.Round(y), w, h);
-            Preencher(g, new RectangleF(r.X - E(1), r.Y + E(1), r.Width + E(2), r.Height + E(3)), E(9), Color.FromArgb(Escuro ? 70 : 28, 0, 0, 0));
-            var fundo = c.Side;
+            Color fundo = Paleta.Hex("#1b1c1f"), texto = Paleta.Hex("#f2f2f4");
+            Preencher(g, new RectangleF(r.X - E(1), r.Y + E(1), r.Width + E(2), r.Height + E(3)), E(9), Color.FromArgb(Escuro ? 70 : 40, 0, 0, 0));
             Preencher(g, r, E(8), fundo);
-            Contornar(g, r, E(8), Sobre(Paleta.Alfa(c.Text, Escuro ? 0.2 : 0.16), fundo), Math.Max(1, E(1)));
-            for (int i = 0; i < linhas.Count; i++) Tx.Linha(g, peq, linhas[i], c.Text, fundo, r.X + margem, r.Y + topo + i * peq.Linha, Tx.Alinhar.Esquerda, 0);
+            float sx = Math.Max(r.X + E(12), Math.Min(r.Right - E(12), cx));
+            var ponta = abaixo
+                ? new[] { new PointF(sx - seta, r.Y + 1), new PointF(sx + seta, r.Y + 1), new PointF(sx, r.Y - seta) }
+                : new[] { new PointF(sx - seta, r.Bottom - 1), new PointF(sx + seta, r.Bottom - 1), new PointF(sx, r.Bottom + seta) };
+            using (var b = new SolidBrush(fundo)) g.FillPolygon(b, ponta);
+            if (Escuro) Contornar(g, r, E(8), Sobre(Color.FromArgb(36, 255, 255, 255), fundo), Math.Max(1, E(1)));
+            for (int i = 0; i < linhas.Count; i++) Tx.Linha(g, peq, linhas[i], texto, fundo, r.X + margem, r.Y + topo + i * peq.Linha, Tx.Alinhar.Esquerda, 0);
         }
 
         void EsconderDica()
         {
             dicaEspera.Stop();
-            bool estava = dicaVisivel;
-            dicaTexto = null; dicaVisivel = false; dicaCalada = false;
-            if (estava && !IsDisposed) Invalidate();
+            bool tinha = dicaTexto != null;
+            dicaTexto = null; dicaVisivel = false;
+            if (tinha && !IsDisposed) Invalidate();
         }
 
-        // O cursor andou: acha a linha com explicação debaixo dele. Entrou numa linha nova, o balão de antes sai e o
-        // dela espera o mesmo 1,2 segundo, sempre; na mesma linha, fica como está
+        // O cursor andou: entrou num "?", o balão dele abre em seguida; saiu, some na hora
         void AtualizarDica(Point p)
         {
             Dica d = null;
             if (Corpo.Contains(p))
                 for (int i = dicas.Count - 1; i >= 0; i--) if (dicas[i].R.Contains(p)) { d = dicas[i]; break; }
             if (d == null) { EsconderDica(); return; }
-            if (dicaTexto == d.Texto && dicaLinha == d.R)
-            {
-                if (!dicaVisivel) dicaEm = p;
-                return;
-            }
-            bool estava = dicaVisivel;
-            dicaTexto = d.Texto; dicaLinha = d.R; dicaEm = p; dicaCalada = false; dicaVisivel = false;
+            if (dicaTexto == d.Texto && dicaLinha == d.R) return;
+            dicaTexto = d.Texto; dicaLinha = d.R; dicaIcone = d.Icone; dicaVisivel = false;
             dicaEspera.Stop();
             dicaEspera.Start();
-            if (estava) Invalidate();
+            Invalidate();
         }
 
         // ---------- conteúdo: seções, grupos e linhas ----------
         abstract class Linha
         {
-            public string Ajuda;   // explicação do campo: não é desenhada na linha, aparece na dica
+            public string Ajuda;   // explicação do campo: vira o "?" ao lado do nome, com o texto no balão
             public abstract float Altura(Configuracoes j, float w);
             public abstract void Desenhar(Configuracoes j, Graphics g, float x, float y, float w, float h);
         }
@@ -574,7 +599,6 @@ namespace Pulso
                     for (int i = 0; i < b.Linhas.Count; i++)
                     {
                         b.Linhas[i].Desenhar(this, g, x, y, w, alturas[i]);
-                        if (b.Linhas[i].Ajuda != null) dicas.Add(new Dica { R = new RectangleF(x, y, w, alturas[i]), Texto = b.Linhas[i].Ajuda });
                         y += alturas[i];
                     }
                     continue;
@@ -592,7 +616,6 @@ namespace Pulso
                         yy += E(1);
                     }
                     b.Linhas[i].Desenhar(this, g, x, yy, w, alturas[i]);
-                    if (b.Linhas[i].Ajuda != null) dicas.Add(new Dica { R = new RectangleF(x, yy, w, alturas[i]), Texto = b.Linhas[i].Ajuda });
                     yy += alturas[i];
                 }
                 y += gr.Height;
@@ -604,14 +627,15 @@ namespace Pulso
         class Item : Linha
         {
             public string Rotulo; public Ctl C; public bool Dica;
+            float Ajudinha(Configuracoes j) { return Ajuda != null ? j.LarguraDaAjuda : 0; }   // espaço do "?" depois do rótulo
             bool Quebra(Configuracoes j, float w, SizeF t)
             {
-                return !Dica && C != null && Tx.Largura(j.corpo, Rotulo) + j.E(12) + t.Width > w - j.E(24);
+                return !Dica && C != null && Tx.Largura(j.corpo, Rotulo) + Ajudinha(j) + j.E(12) + t.Width > w - j.E(24);
             }
             float AlturaRotulo(Configuracoes j, float w, SizeF t)
             {
                 if (!Dica) return j.corpo.Linha;
-                return Tx.Paragrafo(null, j.peq, Rotulo, Color.Empty, Color.Empty, 0, 0, w - j.E(24) - t.Width - j.E(12));
+                return Tx.Paragrafo(null, j.peq, Rotulo, Color.Empty, Color.Empty, 0, 0, w - j.E(24) - t.Width - j.E(12) - Ajudinha(j));
             }
             public override float Altura(Configuracoes j, float w)
             {
@@ -626,8 +650,23 @@ namespace Pulso
                 float hr = AlturaRotulo(j, w, t);
                 bool q = Quebra(j, w, t);
                 float yr = q ? y + j.E(9) : y + (h - hr) / 2;
-                if (Dica) Tx.Paragrafo(g, j.peq, Rotulo, Sobre(j.c.Text2, j.c.Group), j.c.Group, x + j.E(12), yr, w - j.E(24) - t.Width - j.E(12));
-                else Tx.Linha(g, j.corpo, Rotulo, j.c.Text, j.c.Group, x + j.E(12), yr, Tx.Alinhar.Esquerda, w - j.E(24) - (q ? 0 : t.Width + j.E(12)));
+                if (Dica)
+                {
+                    float larg = w - j.E(24) - t.Width - j.E(12) - Ajudinha(j);
+                    Tx.Paragrafo(g, j.peq, Rotulo, Sobre(j.c.Text2, j.c.Group), j.c.Group, x + j.E(12), yr, larg);
+                    // O "?" vai no fim da última linha do parágrafo
+                    if (Ajuda != null)
+                    {
+                        var ls = Tx.Quebrar(j.peq, Rotulo, larg);
+                        j.DesenharAjuda(g, x + j.E(12) + Tx.Largura(j.peq, ls[ls.Count - 1]) + j.E(8), yr + (ls.Count - 0.5f) * j.peq.Linha, Ajuda, j.c.Group);
+                    }
+                }
+                else
+                {
+                    float larg = w - j.E(24) - (q ? 0 : t.Width + j.E(12)) - Ajudinha(j);
+                    Tx.Linha(g, j.corpo, Rotulo, j.c.Text, j.c.Group, x + j.E(12), yr, Tx.Alinhar.Esquerda, larg);
+                    if (Ajuda != null) j.DesenharAjuda(g, x + j.E(12) + Math.Min(larg, Tx.Largura(j.corpo, Rotulo)) + j.E(8), yr + j.corpo.Linha / 2, Ajuda, j.c.Group);
+                }
                 if (C == null) return;
                 float yc = q ? yr + hr + j.E(8) : y + (h - t.Height) / 2;
                 C.Desenhar(j, g, new RectangleF(x + w - j.E(12) - t.Width, yc, t.Width, t.Height), j.c.Group);
@@ -695,6 +734,7 @@ namespace Pulso
                 using (var ic = Glifos.Caminho(Provedor, x + j.E(12) + j.E(8), yy + lh / 2, j.E(16)))
                 using (var b = new SolidBrush(Paleta.Alfa(j.c.Text, op))) g.FillPath(b, ic);
                 Tx.Linha(g, j.corpo, Nome, Ligado ? j.c.Text : Sobre(j.c.Text2, j.c.Group), j.c.Group, x + j.E(12) + j.E(26), yy + (lh - j.corpo.Linha) / 2, Tx.Alinhar.Esquerda, 0);
+                if (Ajuda != null) j.DesenharAjuda(g, x + j.E(12) + j.E(26) + Tx.Largura(j.corpo, Nome) + j.E(8), yy + lh / 2, Ajuda, j.c.Group);
                 var t = Chave.Tamanho(j);
                 Chave.Desenhar(j, g, new RectangleF(x + w - j.E(12) - t.Width, yy + (lh - t.Height) / 2, t.Width, t.Height), j.c.Group);
                 yy += lh;
@@ -1086,7 +1126,7 @@ namespace Pulso
                 : "A cápsula fica travada onde você a deixou (no meio da borda, se nunca foi arrastada). Ao passar o cursor na orelha de baixo aparece só a engrenagem das configurações, sem os pontinhos de arrastar.".T();
             linhasNotch.Add(I("Arrastável".T(), NovaChave("arrastavel", cfg.Arrastavel, v => cfg.Arrastavel = v), capArrastar));
             if (cfg.Arrastavel)
-                linhasNotch.Add(I("", NovoBotao("recentralizar", "Recentralizar".T(), delegate { cfg.PosicaoNaBorda = 0.5; Salvou(); }), capArrastar));
+                linhasNotch.Add(I("", NovoBotao("recentralizar", "Recentralizar".T(), delegate { cfg.PosicaoNaBorda = 0.5; Salvou(); })));
 
             var transicao = NovoSeg("transicao", new[] { "Degrau seco".T(), "Rampa de cor".T() }, cfg.CorGradual ? 1 : 0, i => cfg.CorGradual = i == 1);
             float largDesl = transicao.Tamanho(this).Width;
@@ -1168,7 +1208,7 @@ namespace Pulso
                 Desativado = ocupado, Clique = delegate { Atualizacao.Procurar(true); },
             });
             // O RESULTADO da procura fica escrito na linha, à esquerda dos botões (pedido do dono, 09/12/2026: depois de
-            // clicar em Procurar, a resposta não pode ficar escondida numa dica). Na dica fica só a explicação: de quanto
+            // clicar em Procurar, a resposta não pode ficar escondida numa dica). No "?" da Versão fica só a explicação: de quanto
             // em quanto tempo o Pulso procura sozinho ou, com versão nova, o que o Instalar faz. O erro continua embaixo
             string resultado = null, dica = "O Pulso procura sozinho 2 minutos depois de abrir e a cada 12 horas, sem interromper você.".T();
             switch (st)
@@ -1182,7 +1222,7 @@ namespace Pulso
                 case Atualizacao.Situacao.EmDia: resultado = "Você está com a versão mais recente.".T(); break;
                 case Atualizacao.Situacao.Procurando: resultado = "Consultando o GitHub…".T(); break;
             }
-            l.Add(new Item { Dica = resultado != null, Rotulo = resultado ?? "", C = new Botoes { Itens = botoes }, Ajuda = dica });
+            l.Add(new Item { Dica = resultado != null, Rotulo = resultado ?? "", C = new Botoes { Itens = botoes } });
             versao.Ajuda = dica;
             if (st == Atualizacao.Situacao.Erro) l.Add(L(Atualizacao.Detalhe.T()));
             return l;
@@ -1760,7 +1800,7 @@ namespace Pulso
             var a = AlvoEm(e.Location);
             string id = a != null ? a.Id : null;
             // Área só de passar o cursor (coluna de hora no gráfico) não é clicável: sem a mãozinha
-            Cursor = a != null && (a.Clique != null || a.Arrastar != null) ? Cursors.Hand : Cursors.Default;
+            Cursor = dicaTexto != null ? Cursors.Help : a != null && (a.Clique != null || a.Arrastar != null) ? Cursors.Hand : Cursors.Default;
             if (id != sobre) { sobre = id; Invalidate(); }
         }
 
@@ -1774,9 +1814,8 @@ namespace Pulso
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
-            // Clicou: o balão sai e não volta enquanto o cursor não sair desta linha
-            dicaEspera.Stop();
-            if (dicaTexto != null) { dicaCalada = true; if (dicaVisivel) { dicaVisivel = false; Invalidate(); } }
+            // Clicou no "?": o balão abre na hora, sem esperar
+            if (dicaTexto != null && !dicaVisivel) { dicaEspera.Stop(); dicaVisivel = true; Invalidate(); }
             if (e.Button != MouseButtons.Left) return;
             var a = AlvoEm(e.Location);
             if (a != null && a.Arrastar != null) { segurando = a; Capture = true; a.Arrastar(e.X); }
@@ -1846,13 +1885,12 @@ namespace Pulso
                         f.DrawToBitmap(bmp, new Rectangle(0, 0, f.ClientSize.Width, f.ClientSize.Height));
                         bmp.Save(System.IO.Path.Combine(pasta, "config-" + i + ".png"), System.Drawing.Imaging.ImageFormat.Png);
                     }
-                    // E com a dica à mostra, na primeira e na última linha que têm explicação
+                    // E com a dica à mostra, no primeiro e no último "?" da aba
                     var comDica = f.dicas.ToArray();
                     for (int n = 0; n < comDica.Length; n += Math.Max(1, comDica.Length - 1))
                     {
                         var d = comDica[n];
-                        f.dicaTexto = d.Texto; f.dicaLinha = d.R; f.dicaVisivel = true;
-                        f.dicaEm = new Point((int)(d.R.X + d.R.Width * 0.4f), (int)(d.R.Y + d.R.Height / 2));
+                        f.dicaTexto = d.Texto; f.dicaLinha = d.R; f.dicaIcone = d.Icone; f.dicaVisivel = true;
                         using (var bmp = new Bitmap(f.ClientSize.Width, f.ClientSize.Height))
                         {
                             f.DrawToBitmap(bmp, new Rectangle(0, 0, f.ClientSize.Width, f.ClientSize.Height));
