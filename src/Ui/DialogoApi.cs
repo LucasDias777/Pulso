@@ -41,6 +41,7 @@ namespace Pulso
         readonly Campo campoChave, campoCredito, campoDia;
         readonly Label avisoChave, avisoCiclo;
         readonly BotaoPlano salvar, cancelar, remover, fechar;
+        readonly TableLayoutPanel grade;
         readonly bool tinha, tinhaAntiga, mantida;
         bool ocupado;
 
@@ -74,27 +75,30 @@ namespace Pulso
             AutoSizeMode = AutoSizeMode.GrowAndShrink;
             BackColor = t.Fundo;
             ForeColor = t.Texto;
-            Padding = new Padding(0, 0, E(24), E(22));
+            // A folga da direita é margem da grade, e não da janela: o ✕ fica no canto, e uma folga da janela seria somada
+            // depois dele a cada ajuste de tamanho, alargando a janela sem parar
+            Padding = new Padding(0, 0, 0, E(22));
             DoubleBuffered = true;
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
             int largura = E(440);
             var semi = new Font("Segoe UI Semibold", 9.75f);
-            var grade = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, Location = new Point(E(24), E(16)), Margin = new Padding(0), BackColor = t.Fundo };
+            // A grade começa abaixo da faixa do título: assim ela não passa por baixo do ✕ do canto
+            grade = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, Location = new Point(E(24), E(58)), Margin = new Padding(0, 0, E(24), 0), BackColor = t.Fundo };
             grade.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, largura));
 
             Func<string, Color, Label> texto = (s, cor) => new Label { Text = s, AutoSize = true, MaximumSize = new Size(largura, 0), ForeColor = cor, BackColor = t.Fundo, Margin = new Padding(0) };
             Func<string, Label> rotulo = s => { var l = texto(s, t.Texto); l.Font = semi; l.Margin = new Padding(0, E(16), 0, E(6)); return l; };
 
-            // Cabeçalho: o título arrasta a janela (não há moldura) e o ✕ fecha
-            var cabeca = new Panel { Size = new Size(largura, E(34)), Margin = new Padding(0, 0, 0, E(6)), BackColor = t.Fundo };
-            var titulo = new Label { Text = "Chave da API da Anthropic".T(), AutoSize = true, Font = new Font("Segoe UI Semibold", 14f), ForeColor = t.Texto, BackColor = t.Fundo, Location = new Point(0, E(2)) };
-            fechar = new BotaoPlano { Text = "✕", Size = new Size(E(34), E(30)), Location = new Point(largura - E(30), 0), Atras = t.Fundo, Normal = t.Fundo, Sobre = corBotaoSobre, Tinta = t.Texto2, Raio = E(6), TabStop = false, Font = new Font("Segoe UI", 10f) };
-            cabeca.Controls.Add(fechar);
-            cabeca.Controls.Add(titulo);
-            cabeca.MouseDown += Arrastar;
+            // Cabeçalho, direto na janela: o título e a faixa de cima arrastam a janela (não há moldura) e o ✕ fecha
+            var titulo = new Label { Text = "Chave da API da Anthropic".T(), AutoSize = true, Font = new Font("Segoe UI Semibold", 14f), ForeColor = t.Texto, BackColor = t.Fundo, Location = new Point(E(24), E(18)), Margin = new Padding(0) };
+            // O ✕ é o mesmo das Configurações: encostado no canto da janela, reto, vermelho com o X branco sob o cursor.
+            // Fica direto na janela, fora da grade, e o OnResize o mantém no canto
+            fechar = new BotaoPlano { Size = new Size(E(46), E(34)), Atras = t.Fundo, Normal = t.Fundo, Sobre = Paleta.Hex("#c42b1c"), Tinta = t.Texto2, TintaSobre = Color.White, Raio = 0, Xis = true, Zoom = k, TabStop = false, Margin = new Padding(0) };
+            Controls.Add(fechar);
+            Controls.Add(titulo);
+            MouseDown += Arrastar;
             titulo.MouseDown += Arrastar;
-            grade.Controls.Add(cabeca);
 
             grade.Controls.Add(texto("Com a chave, o Pulso instala o atalho claude-credito, que roda tarefas do Claude Code pagas pelos créditos da API, e mostra o gasto num anel.".T(), t.Texto2));
 
@@ -367,6 +371,9 @@ namespace Pulso
         class BotaoPlano : Button
         {
             public Color Atras, Normal, Sobre, Tinta; public int Raio;
+            public Color? TintaSobre;   // cor do texto com o cursor em cima (o X branco sobre o vermelho)
+            public bool Xis;            // desenha um X de fechar no lugar do texto, com o traço das Configurações
+            public float Zoom = 1;
             bool dentro, apertado;
             public BotaoPlano() { SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true); FlatStyle = FlatStyle.Flat; FlatAppearance.BorderSize = 0; }
             protected override void OnMouseEnter(EventArgs e) { dentro = true; Invalidate(); base.OnMouseEnter(e); }
@@ -380,13 +387,28 @@ namespace Pulso
                 g.Clear(Atras);
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 Color f = !Enabled ? Mistura(Normal, Atras, 0.45) : apertado ? Mistura(Tinta, Sobre, 0.12) : dentro ? Sobre : Normal;
-                var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-                using (var p = Redondo(r, Raio))
+                Color tinta = !Enabled ? Mistura(Tinta, f, 0.45) : (dentro || apertado) && TintaSobre.HasValue ? TintaSobre.Value : Tinta;
+                if (Raio <= 0) g.Clear(f);   // reto: preenche tudo, sem o meio pixel de folga do canto arredondado
+                else
                 {
-                    using (var b = new SolidBrush(f)) g.FillPath(b, p);
-                    if (Focused && ShowFocusCues) using (var pen = new Pen(Mistura(Tinta, f, 0.7), 1.4f)) g.DrawPath(pen, p);
+                    var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+                    using (var p = Redondo(r, Raio))
+                    {
+                        using (var b = new SolidBrush(f)) g.FillPath(b, p);
+                        if (Focused && ShowFocusCues) using (var pen = new Pen(Mistura(Tinta, f, 0.7), 1.4f)) g.DrawPath(pen, p);
+                    }
                 }
-                TextRenderer.DrawText(g, Text, Font, ClientRectangle, Enabled ? Tinta : Mistura(Tinta, f, 0.45), f, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+                if (Xis)
+                {
+                    float cx = Width / 2f, cy = Height / 2f, s = 5 * Zoom;
+                    using (var pen = new Pen(tinta, Math.Max(1, 1.2f * Zoom)))
+                    {
+                        g.DrawLine(pen, cx - s, cy - s, cx + s, cy + s);
+                        g.DrawLine(pen, cx + s, cy - s, cx - s, cy + s);
+                    }
+                    return;
+                }
+                TextRenderer.DrawText(g, Text, Font, ClientRectangle, tinta, f, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
             }
         }
 
@@ -419,6 +441,18 @@ namespace Pulso
         }
 
         protected override void OnResize(EventArgs e) { base.OnResize(e); Invalidate(); }
+
+        protected override void OnLayout(LayoutEventArgs e)
+        {
+            // O ✕ fica no canto de cima à direita, um pixel para dentro da linha da janela. A posição sai da grade, e
+            // não do tamanho da janela: assim ele nunca passa da borda que a própria grade define
+            if (fechar != null && grade != null)
+            {
+                fechar.Location = new Point(grade.Right + grade.Margin.Right - fechar.Width - 1, 1);
+                fechar.BringToFront();
+            }
+            base.OnLayout(e);
+        }
 
         void Arrastar(object quem, MouseEventArgs e)
         {

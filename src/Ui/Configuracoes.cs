@@ -444,18 +444,11 @@ namespace Pulso
             Tx.Linha(g, titulo, NomesAbas[aba].T(), c.Text, c.Pane, PaneX + E(24), 0, Tx.Alinhar.Esquerda, 0);
             var f = Fechar;
             bool hov = Sobre("fechar");
+            // Retângulo reto nos quatro cantos (pedido do dono, 09/12/2026). Antes o canto de cima à direita era
+            // arredondado à mão, para acompanhar a janela: no Windows 10, onde a janela é reta, sobrava um bico da cor do
+            // fundo no canto. No Windows 11 quem arredonda é o próprio sistema, que recorta a janela inteira
             if (hov)
-                using (var p = new GraphicsPath())
-                {
-                    // Canto superior direito acompanha o arredondamento da janela
-                    float d = E(16);
-                    p.AddLine(f.Left, f.Top, f.Right - d / 2, f.Top);
-                    p.AddArc(f.Right - d, f.Top, d, d, 270, 90);
-                    p.AddLine(f.Right, f.Top + d / 2, f.Right, f.Bottom);
-                    p.AddLine(f.Right, f.Bottom, f.Left, f.Bottom);
-                    p.CloseFigure();
-                    using (var b = new SolidBrush(Paleta.Hex("#c42b1c"))) g.FillPath(b, p);
-                }
+                using (var b = new SolidBrush(Paleta.Hex("#c42b1c"))) g.FillRectangle(b, f);
             float cx = f.X + f.Width / 2, cy = f.Y + f.Height / 2, s = E(5);
             using (var pen = new Pen(hov ? Color.White : Sobre(c.Text2, c.Pane), Math.Max(1, E(1.2f))))
             {
