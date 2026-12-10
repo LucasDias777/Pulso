@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -6,11 +7,29 @@ using System.Net;
 using System.Net.Http;
 using System.Reflection;
 using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
 namespace Pulso
 {
+    // A versão nova achada pela procura: o que o cartão ao lado da cápsula e a notificação do Windows mostram
+    class Novidade
+    {
+        public string Versao;                              // "1.7.2"; nulo quando a main só tem commits sem versão nova
+        public int Mudancas;                               // commits à frente desta compilação
+        public List<string> Itens = new List<string>();    // até três mudanças, tiradas das notas da versão
+        public bool Previa;                                // diagnóstico (--previa-atualizacao): o cartão finge instalar
+    }
+
+    // Quem mostra o andamento da atualização: a janela do assistente ou o cartão ao lado da cápsula
+    interface IAndamento
+    {
+        void Etapa(int pct, string passo);                 // um passo, com uma pausa curta para dar para ler
+        void Progresso(int pct, string passo);             // progresso contínuo (o download), sem pausa
+        void Andando(int de, int ate, string passo);       // passo sem medida (git, compilação): anda sozinho até "ate"
+    }
+
     // Atualização. Instalado pelo projeto: compara o commit desta compilação com a branch main do GitHub (git fetch);
     // atualizar = git pull + build.cmd escondidos e troca do exe, pelo assistente. Instalado pelo download: compara com a última Release
     // do repositório, que é público (sem login); atualizar = baixar o Pulso.exe dela, trocar pelo instalado e reabrir.
@@ -25,8 +44,9 @@ namespace Pulso
         // Montado a cada leitura, no idioma da vez
         public static string Detalhe { get { var d = detalhe; return d == null ? null : d(); } }
         public static event Action Mudou;
-        public static event Action NovaVersao;   // achada pela procura automática, uma vez por versão: a notificação do Windows
+        public static event Action NovaVersao;   // achada pela procura automática, uma vez por versão: cartão ou notificação
         public static bool PeloDownload { get { return Instalacao.Origem == null; } }
+        public static Novidade Novidade { get; private set; }   // a da última procura; nula quando está em dia
 
         static SynchronizationContext ui;
         static Action sair;
@@ -72,7 +92,45 @@ namespace Pulso
             string n = Git(origem, "rev-list --count " + base_ + "..origin/main", false, out erro);
             int novas;
             if (n == null || !int.TryParse(n.Trim(), out novas)) { Falhou(erro); return; }
+            Novidade = novas > 0 ? DoGit(origem, base_, novas) : null;
             Encontrou(novas, "main+" + novas, interativo);
+        }
+
+        // Pelo projeto: a versão é a da Instalacao.cs da main (nula se não mudou) e as mudanças vêm das mensagens dos
+        // commits novos, as linhas "- …" primeiro e, sem elas, o título de cada commit
+        static Novidade DoGit(string origem, string base_, int novas)
+        {
+            var n = new Novidade { Mudancas = novas };
+            string erro;
+            string fonte = Git(origem, "show origin/main:src/Core/Instalacao.cs", false, out erro);
+            var m = Regex.Match(fonte ?? "", "Versao\\s*=\\s*\"([^\"]+)\"");
+            if (m.Success && m.Groups[1].Value != Instalacao.Versao) n.Versao = m.Groups[1].Value;
+            n.Itens = Itens(Git(origem, "log --format=%B " + base_ + "..origin/main", false, out erro));
+            if (n.Itens.Count == 0)
+                foreach (var l in (Git(origem, "log -n 3 --format=%s " + base_ + "..origin/main", false, out erro) ?? "").Split('\n'))
+                    if (l.Trim().Length > 0) n.Itens.Add(l.Trim());
+            return n;
+        }
+
+        // As mudanças das notas da versão: as linhas "- …", só a primeira frase de cada, até três. A linha que só
+        // troca o número da versão ("Instalacao e README: versão 1.7.1") não é novidade para quem usa
+        public static List<string> Itens(string notas)
+        {
+            var l = new List<string>();
+            foreach (var bruta in (notas ?? "").Split('\n'))
+            {
+                string s = bruta.Trim();
+                if (!s.StartsWith("- ") && !s.StartsWith("* ")) continue;
+                s = s.Substring(2).Trim();
+                if (s.StartsWith("Instalacao", StringComparison.OrdinalIgnoreCase) || s.StartsWith("Instalação e README", StringComparison.OrdinalIgnoreCase)) continue;
+                int p = s.IndexOf(". ", StringComparison.Ordinal);
+                if (p > 0) s = s.Substring(0, p);
+                s = s.TrimEnd('.', ' ');
+                if (s.Length == 0 || l.Contains(s)) continue;
+                l.Add(s);
+                if (l.Count == 3) break;
+            }
+            return l;
         }
 
         static void PelaRelease(bool interativo)
@@ -97,6 +155,7 @@ namespace Pulso
             }
             exeNovo = novas > 0 ? exe : null;
             tagNova = novas > 0 ? tag : null;
+            Novidade = novas > 0 ? new Novidade { Versao = tag.Split('-')[0], Mudancas = novas, Itens = Itens(Json.Str(rel, "body")) } : null;
             Encontrou(novas, tag, interativo);
         }
 
@@ -110,7 +169,7 @@ namespace Pulso
             if (novas == 0 || versao == avisada) return;
             avisada = versao;
             if (interativo) return;
-            Log.Info("atualização: avisada pela notificação do Windows");
+            Log.Info("atualização: avisada");
             var c = ui;
             Action avisar = delegate { var h = NovaVersao; if (h != null) h(); };
             if (c != null) c.Post(delegate { avisar(); }, null); else avisar();
@@ -119,43 +178,63 @@ namespace Pulso
         // Abre o assistente no Pulso aberto, sem console. Pelo download: baixa a Release mostrando a porcentagem. Pelo
         // projeto: git pull e compilação escondidos (o que o atualizar.cmd fazia na janela preta). Os dois trocam o exe e,
         // no OK do fim, reabrem a versão nova. Falhou: o exe antigo volta e o assistente diz por quê.
-        public static void Aplicar()
+        // Falso = não há o que instalar (a versão nova sumiu da última procura): quem chamou abre as Configurações
+        public static bool Aplicar()
         {
             string origem = Instalacao.Origem;
             var exe = exeNovo;
-            if (origem == null && exe == null) return;
-            if (Interlocked.Exchange(ref ocupado, 1) == 1) return;
+            if (origem == null && exe == null) return false;
+            if (Interlocked.Exchange(ref ocupado, 1) == 1) return true;
             Definir(Situacao.Baixando, null);
             // A tag é "<versão>-<commit>": a tela mostra só a versão
             string versao = origem == null && tagNova != null ? tagNova.Split('-')[0] : null;
             var a = new Assistente(Assistente.Modo.Atualizar, null, versao);
-            a.Fazer = j =>
-            {
-                try
-                {
-                    string erro = origem == null ? PelaReleaseAgora(j, exe) : PeloProjetoAgora(j, origem);
-                    if (erro != null) { Log.Info("atualização: falhou (" + erro + ")"); Definir(Situacao.Erro, () => "Não foi possível instalar a atualização: {0}".T(erro)); }
-                    return erro;
-                }
-                catch (Exception e)
-                {
-                    Log.Erro("instalar atualização", e);
-                    string motivo = e.GetBaseException().Message;
-                    Definir(Situacao.Erro, () => "Não foi possível instalar a atualização: {0}".T(motivo));
-                    return motivo;
-                }
-                finally { ocupado = 0; }
-            };
-            a.AoConcluir = delegate
-            {
-                Log.Info("atualização: versão nova instalada, reabrindo");
-                Instalacao.ReabrirNovo();
-                sair();
-            };
+            a.Fazer = j => Executar(j, origem, exe);
+            a.AoConcluir = Concluir;
             a.Show();
+            return true;
         }
 
-        static string PelaReleaseAgora(Assistente j, object exe)
+        // O mesmo trabalho, com o andamento no cartão ao lado da cápsula. "fim" recebe o erro (nulo = deu certo) na
+        // thread do trabalho. Falso = não começou (nada para instalar, ou outra procura ou instalação em curso)
+        public static bool AplicarNo(IAndamento j, Action<string> fim)
+        {
+            string origem = Instalacao.Origem;
+            var exe = exeNovo;
+            if (origem == null && exe == null) return false;
+            if (Interlocked.Exchange(ref ocupado, 1) == 1) return false;
+            Definir(Situacao.Baixando, null);
+            Task.Factory.StartNew(delegate { fim(Executar(j, origem, exe)); });
+            return true;
+        }
+
+        static string Executar(IAndamento j, string origem, object exe)
+        {
+            try
+            {
+                string erro = origem == null ? PelaReleaseAgora(j, exe) : PeloProjetoAgora(j, origem);
+                if (erro != null) { Log.Info("atualização: falhou (" + erro + ")"); Definir(Situacao.Erro, () => "Não foi possível instalar a atualização: {0}".T(erro)); }
+                return erro;
+            }
+            catch (Exception e)
+            {
+                Log.Erro("instalar atualização", e);
+                string motivo = e.GetBaseException().Message;
+                Definir(Situacao.Erro, () => "Não foi possível instalar a atualização: {0}".T(motivo));
+                return motivo;
+            }
+            finally { ocupado = 0; }
+        }
+
+        // A versão nova já está no lugar: abre ela e fecha esta
+        public static void Concluir()
+        {
+            Log.Info("atualização: versão nova instalada, reabrindo");
+            Instalacao.ReabrirNovo();
+            sair();
+        }
+
+        static string PelaReleaseAgora(IAndamento j, object exe)
         {
             string arq = BaixarExe(exe,
                 (lidos, total) => j.Progresso(total > 0 ? (int)(lidos * 80 / total) : 0, "Baixando a versão nova… {0} de {1}".T(Kb(lidos), Kb(total))),
@@ -166,7 +245,7 @@ namespace Pulso
             return null;
         }
 
-        static string PeloProjetoAgora(Assistente j, string origem)
+        static string PeloProjetoAgora(IAndamento j, string origem)
         {
             string erro;
             j.Andando(5, 30, "Baixando a versão nova do GitHub…".T());

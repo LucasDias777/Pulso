@@ -51,6 +51,16 @@ namespace Pulso
         [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr h, int msg, IntPtr w, ref COPYDATASTRUCT l, uint flags, uint timeout, out IntPtr result);
         [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr ctx);
         [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+        [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] static extern IntPtr SetWindowLongPtr64(IntPtr h, int indice, IntPtr valor);
+        [DllImport("user32.dll", EntryPoint = "SetWindowLongW")] static extern int SetWindowLong32(IntPtr h, int indice, int valor);
+
+        // Dá um dono à janela (GWL_HWNDPARENT): o Windows a mantém sempre na frente do dono
+        public static void PorDono(IntPtr h, IntPtr dono)
+        {
+            if (IntPtr.Size == 8) SetWindowLongPtr64(h, -8, dono);
+            else SetWindowLong32(h, -8, dono.ToInt32());
+        }
         [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
         [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr h);
 
@@ -68,5 +78,30 @@ namespace Pulso
         }
 
         public static Rectangle Ret(RECT r) { return Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom); }
+
+        // ---------- canto arredondado das janelas sem moldura (Configurações e a janela da chave da API) ----------
+        // No Windows 11 quem arredonda é o sistema: basta pedir (DWMWA_WINDOW_CORNER_PREFERENCE) e ele recorta e suaviza
+        // a janela inteira. O Windows 10 não tem esse pedido e a janela saía reta; lá o canto é recortado aqui, na forma
+        // da própria janela, com os mesmos 8 px do 11 (pedido do dono, 10/12/2026: arredondado nos dois).
+        [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr h, int atributo, ref int valor, int tamanho);
+        [DllImport("gdi32.dll")] static extern IntPtr CreateRoundRectRgn(int x1, int y1, int x2, int y2, int largura, int altura);
+        [DllImport("user32.dll")] static extern int SetWindowRgn(IntPtr h, IntPtr regiao, bool redesenhar);
+
+        public const float RaioDoCanto = 8;   // o do Windows 11, em pontos a 100%
+
+        // Pede o canto ao sistema. Verdadeiro = ele não arredonda (Windows 10) e o recorte fica por nossa conta
+        public static bool CantoAMao(IntPtr h)
+        {
+            int redondo = 2, resposta;
+            try { resposta = DwmSetWindowAttribute(h, 33, ref redondo, 4); } catch { resposta = -1; }
+            return resposta != 0 || Environment.OSVersion.Version.Build < 22000;
+        }
+
+        // Recorta a janela com os cantos arredondados; chamar de novo a cada mudança de tamanho. O Windows fica dono da
+        // região. O "+ 1" é porque a região não inclui a última coluna nem a última linha
+        public static void RecortarCanto(IntPtr h, Size tamanho, int raio)
+        {
+            SetWindowRgn(h, CreateRoundRectRgn(0, 0, tamanho.Width + 1, tamanho.Height + 1, raio * 2, raio * 2), true);
+        }
     }
 }

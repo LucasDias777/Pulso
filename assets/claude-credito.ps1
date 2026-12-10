@@ -1,4 +1,4 @@
-# pulso-atalho: 1
+# pulso-atalho: 3
 <#
   claude-credito: roda o Claude Code em modo nao interativo (claude -p) pagando com os creditos
   de API da conta (a chave), e nao com o limite da assinatura.
@@ -138,41 +138,65 @@ if ($Modelos) {
 }
 
 # --- Ciclo do credito (o Pulso le e grava o mesmo arquivo) --------------------------------------
-# config.json: o dia do mes em que o credito renova e, se dado a mao, o valor do credito por ciclo.
+# config.json: o dia do mes em que o credito renova; credito_usd, o valor por ciclo quando dado a mao; e plano e
+# credito_do_plano_usd, publicados pelo Pulso (quem sabe o plano e ele: este atalho nao le a credencial do Claude Code).
+# O valor vale nesta ordem: o dado a mao, o do plano e, sem nenhum dos dois, 100. O Pulso e este atalho gravam o mesmo
+# arquivo, e cada um troca so os proprios campos.
 $arquivoDoCiclo = Join-Path $pasta 'config.json'
 $cicloSalvo = if (Test-Path $arquivoDoCiclo) { Get-Content $arquivoDoCiclo -Raw -Encoding UTF8 | ConvertFrom-Json } else { $null }
-$valorDoCredito = if ($cicloSalvo -and $cicloSalvo.credito_usd) { [double]$cicloSalvo.credito_usd } else { 100 }
 $diaDaRenovacao = if ($cicloSalvo -and $cicloSalvo.dia_da_renovacao) { [int]$cicloSalvo.dia_da_renovacao } else { 1 }
+# Credito do plano 0 = plano sem credito de API (Pro, Free): sem valor dado a mao, nao ha de quanto medir ($null).
+$valorDoCredito = 100
+$origemDoCredito = 'valor padrao: abra o Pulso para detectar o plano'
+if ($cicloSalvo -and $null -ne $cicloSalvo.credito_do_plano_usd) {
+  if ([double]$cicloSalvo.credito_do_plano_usd -gt 0) {
+    $valorDoCredito = [double]$cicloSalvo.credito_do_plano_usd
+    $origemDoCredito = if ($cicloSalvo.plano) { 'plano {0}, detectado pelo Pulso' -f $cicloSalvo.plano } else { 'do plano, detectado pelo Pulso' }
+  }
+  else {
+    $valorDoCredito = $null
+    $origemDoCredito = 'o plano {0} nao tem credito de API: informe o valor com -Ciclo -Credito' -f $cicloSalvo.plano
+  }
+}
+if ($cicloSalvo -and $cicloSalvo.credito_usd) { $valorDoCredito = [double]$cicloSalvo.credito_usd; $origemDoCredito = 'informado por voce' }
+# "US$ 200" e "US$ 104,17": casas decimais so quando o valor tem
+function Dolares([double]$v) { if ($v -eq [Math]::Floor($v)) { 'US$ {0:N0}' -f $v } else { 'US$ {0:N2}' -f $v } }
 if ($Ciclo) {
-  if ($PSBoundParameters.ContainsKey('Credito')) { $valorDoCredito = $Credito }
+  if ($PSBoundParameters.ContainsKey('Credito')) { $valorDoCredito = $Credito; $origemDoCredito = 'informado por voce' }
   if ($PSBoundParameters.ContainsKey('DiaRenovacao')) {
-    if ($DiaRenovacao -lt 1 -or $DiaRenovacao -gt 28) { throw 'O dia da renovacao vai de 1 a 28.' }
+    if ($DiaRenovacao -lt 1 -or $DiaRenovacao -gt 31) { throw 'O dia da renovacao vai de 1 a 31.' }
     $diaDaRenovacao = $DiaRenovacao
   }
   New-Item -ItemType Directory -Force $pasta | Out-Null
-  # O valor so vai para o arquivo quando dado a mao: sem ele, o Pulso usa o do plano (Max 100, Ultra 200).
-  $novoCiclo = [ordered]@{ dia_da_renovacao = $diaDaRenovacao }
-  if ($PSBoundParameters.ContainsKey('Credito')) { $novoCiclo.credito_usd = $Credito }
-  elseif ($cicloSalvo -and $cicloSalvo.credito_usd) { $novoCiclo.credito_usd = [double]$cicloSalvo.credito_usd }
+  # Regrava so os proprios campos (o dia e o valor dado a mao): o plano publicado pelo Pulso fica no arquivo.
+  $novoCiclo = [ordered]@{}
+  if ($cicloSalvo) { foreach ($campo in $cicloSalvo.PSObject.Properties) { $novoCiclo[$campo.Name] = $campo.Value } }
+  $novoCiclo['dia_da_renovacao'] = $diaDaRenovacao
+  if ($PSBoundParameters.ContainsKey('Credito')) { $novoCiclo['credito_usd'] = $Credito }
   ($novoCiclo | ConvertTo-Json) | Set-Content $arquivoDoCiclo -Encoding UTF8
-  Write-Host ('Ciclo: US$ {0} de credito, renova todo dia {1}.' -f $valorDoCredito, $diaDaRenovacao)
+  if ($null -eq $valorDoCredito) { Write-Host ('Ciclo: sem credito definido ({0}), renova todo dia {1}.' -f $origemDoCredito, $diaDaRenovacao) }
+  else { Write-Host ('Ciclo: {0} de credito ({1}), renova todo dia {2}.' -f (Dolares $valorDoCredito), $origemDoCredito, $diaDaRenovacao) }
   if (-not $Total) { return }
 }
 
 # --- Total gasto -------------------------------------------------------------------------------
 if ($Total) {
   if (-not (Test-Path $registro)) { Write-Host 'Nenhum uso registrado ainda.'; return }
+  # O dia vai de 1 a 31; no mes sem esse dia, vale o ultimo dia do mes (a mesma conta do Pulso).
   $agora = Get-Date
-  $inicio = Get-Date -Year $agora.Year -Month $agora.Month -Day $diaDaRenovacao -Hour 0 -Minute 0 -Second 0 -Millisecond 0
-  if ($agora -lt $inicio) { $inicio = $inicio.AddMonths(-1) }
-  $fim = $inicio.AddMonths(1)
+  $mes = New-Object DateTime ($agora.Year, $agora.Month, 1)
+  $noMes = { param($m) $m.AddDays([Math]::Min($diaDaRenovacao, [DateTime]::DaysInMonth($m.Year, $m.Month)) - 1) }
+  $inicio = & $noMes $mes
+  if ($agora -lt $inicio) { $mes = $mes.AddMonths(-1); $inicio = & $noMes $mes }
+  $fim = & $noMes ($mes.AddMonths(1))
   # @(...): com uma linha so, o Import-Csv devolve um objeto e o .Count viria vazio.
   $linhas = @(Import-Csv $registro | Where-Object {
       $q = [datetime]::ParseExact($_.quando, 'yyyy-MM-dd HH:mm:ss', $invariante)
       $q -ge $inicio -and $q -lt $fim
     })
   $soma = [double]($linhas | Measure-Object -Property custo_usd -Sum).Sum
-  Write-Host ('Ciclo de {0:dd/MM} a {1:dd/MM}: {2} tarefa(s), US$ {3:N4} de US$ {4:N0} (sobram US$ {5:N2}).' -f $inicio, $fim, $linhas.Count, $soma, $valorDoCredito, [Math]::Max(0, $valorDoCredito - $soma))
+  if ($null -eq $valorDoCredito) { Write-Host ('Ciclo de {0:dd/MM} a {1:dd/MM}: {2} tarefa(s), US$ {3:N4} gastos ({4}).' -f $inicio, $fim, $linhas.Count, $soma, $origemDoCredito) }
+  else { Write-Host ('Ciclo de {0:dd/MM} a {1:dd/MM}: {2} tarefa(s), US$ {3:N4} de {4} ({5}); sobram US$ {6:N2}.' -f $inicio, $fim, $linhas.Count, $soma, (Dolares $valorDoCredito), $origemDoCredito, [Math]::Max([double]0, $valorDoCredito - $soma)) }
   $linhas | Group-Object modelo | ForEach-Object {
     Write-Host ('  {0}: {1} tarefa(s), US$ {2:N4}' -f $_.Name, $_.Count, (($_.Group | Measure-Object custo_usd -Sum).Sum))
   }

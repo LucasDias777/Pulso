@@ -10,7 +10,7 @@ namespace Pulso
     // mostra o progresso numa barra (o download com a porcentagem de verdade) e termina dizendo o que aconteceu, com OK.
     // O trabalho roda numa thread e avisa a janela a cada passo. Fechar no meio não vale: o trabalho pela metade
     // deixaria o Pulso sem exe ou sem registro.
-    class Assistente : Form
+    class Assistente : Form, IAndamento
     {
         public enum Modo { Instalar, AtualizarPorCima, Atualizar, Desinstalar }
 

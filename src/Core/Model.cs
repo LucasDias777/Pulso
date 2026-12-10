@@ -64,6 +64,9 @@ namespace Pulso
         public string Ausencia;        // por que não está conectado ("não instalado", "sem login"…)
         public string Detalhe;         // linha extra no cartão (ex.: conta pessoal sem cota publicada)
         public int Conta;              // muda quando outra conta entra: o que se viu da anterior não serve de comparação
+        // Ainda sem a primeira leitura desta sessão: o que há nas janelas veio de antes (estado.json, último arquivo de
+        // sessão) e pode estar velho. A tela mostra "…" até o leitor responder (ver Estado.ParaMostrar)
+        public bool Aguardando = true;
 
         public Janela PorId(string id)
         {
@@ -121,7 +124,7 @@ namespace Pulso
 
         public Provedor Copia()
         {
-            var p = new Provedor { Id = Id, Nome = Nome, Confirmado = Confirmado, Fonte = Fonte, Plano = Plano, Nota = Nota, Erro = Erro, RitmoHora = RitmoHora, Presente = Presente, Ausencia = Ausencia, Detalhe = Detalhe, Conta = Conta };
+            var p = new Provedor { Id = Id, Nome = Nome, Confirmado = Confirmado, Fonte = Fonte, Plano = Plano, Nota = Nota, Erro = Erro, RitmoHora = RitmoHora, Presente = Presente, Ausencia = Ausencia, Detalhe = Detalhe, Conta = Conta, Aguardando = Aguardando };
             foreach (var j in Janelas) p.Janelas.Add(j.Copia());
             foreach (var kv in Sessoes) p.Sessoes[kv.Key] = kv.Value.Copia();
             return p;
@@ -146,13 +149,44 @@ namespace Pulso
         static SynchronizationContext ui;
         static int pendente;
 
-        public static void Iniciar(SynchronizationContext contexto) { ui = contexto; }
+        // Pedido do dono (10/12/2026): ao abrir, a cápsula mostrava por alguns segundos o consumo de antes (de ontem, por
+        // exemplo) até a leitura nova chegar. Agora cada provedor fica em "…" até a primeira leitura desta sessão, por no
+        // máximo 15 s: sem resposta até lá (sem internet), volta a mostrar o último valor, com o "há X" de sempre
+        public static DateTime Inicio = DateTime.UtcNow;
+        static readonly TimeSpan EsperaMaxima = TimeSpan.FromSeconds(15);
+        static Timer fimDaEspera;
+
+        public static void Iniciar(SynchronizationContext contexto)
+        {
+            ui = contexto;
+            Inicio = DateTime.UtcNow;
+            fimDaEspera = new Timer(delegate { Avisar(); }, null, (int)EsperaMaxima.TotalMilliseconds + 300, Timeout.Infinite);
+        }
 
         public static Provedor Pegar(string id) { Provedor p; return todos.TryGetValue(id, out p) ? p : Claude; }
 
         public static Provedor Copia(string id)
         {
             lock (Trava) return Pegar(id).Copia();
+        }
+
+        // O que a tela mostra: sem as janelas enquanto o provedor aguarda a primeira leitura desta sessão
+        public static Provedor ParaMostrar(string id)
+        {
+            var p = Copia(id);
+            if (p.Aguardando && DateTime.UtcNow - Inicio < EsperaMaxima) { p.Janelas.Clear(); p.RitmoHora = null; }
+            else p.Aguardando = false;
+            return p;
+        }
+
+        // O leitor do provedor terminou a primeira tentativa desta sessão (leu, falhou ou viu que o dado salvo é recente)
+        public static void Lido(string id)
+        {
+            bool mudou;
+            lock (Trava) { var p = Pegar(id); mudou = p.Aguardando; p.Aguardando = false; }
+            if (!mudou) return;
+            if (Config.Atual != null && Config.Atual.Ativo(id)) Log.Info(id + ": primeira leitura desta sessão em " + (int)(DateTime.UtcNow - Inicio).TotalMilliseconds + " ms");
+            Avisar();
         }
 
         // Junta vários avisos seguidos num só repaint na thread da interface

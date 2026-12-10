@@ -134,17 +134,79 @@ namespace Pulso
                 double? v = Json.Num(c, "credito_usd");
                 if (v.HasValue && v.Value > 0) credito = v.Value;
                 double? d = Json.Num(c, "dia_da_renovacao");
-                if (d.HasValue && d.Value >= 1 && d.Value <= 28) dia = (int)d.Value;
+                if (d.HasValue && d.Value >= 1 && d.Value <= 31) dia = (int)d.Value;
             }
             catch (Exception e) { Log.Erro("ler o ciclo do crédito da API", e); }
         }
 
+        // O ciclo que contém "agora": do dia da renovação deste mês (ou do anterior) até o do mês seguinte. O dia vai de
+        // 1 a 31 (antes, 1 a 28; pedido do dono, 10/12/2026); no mês que não tem esse dia, vale o último dia do mês.
+        // O atalho claude-credito faz a mesma conta
+        public static void Periodo(int dia, DateTime agora, out DateTime inicio, out DateTime fim)
+        {
+            var mes = new DateTime(agora.Year, agora.Month, 1);
+            inicio = NoMes(mes, dia);
+            if (agora < inicio) { mes = mes.AddMonths(-1); inicio = NoMes(mes, dia); }
+            fim = NoMes(mes.AddMonths(1), dia);
+        }
+
+        static DateTime NoMes(DateTime mes, int dia)
+        {
+            return mes.AddDays(Math.Min(dia, DateTime.DaysInMonth(mes.Year, mes.Month)) - 1);
+        }
+
+        // A janela da chave: o dia e, só quando informado, o valor (em branco, o valor sai do arquivo e vale o do plano).
+        // O atalho grava o mesmo arquivo: os campos dele e o plano publicado ficam
         public static void Gravar(double? credito, int dia)
         {
             Directory.CreateDirectory(CofreDaApi.Pasta);
-            var o = new Dictionary<string, object> { { "dia_da_renovacao", Math.Max(1, Math.Min(28, dia)) } };
+            var o = Atual();
+            o["dia_da_renovacao"] = Math.Max(1, Math.Min(31, dia));
             if (credito.HasValue && credito.Value > 0) o["credito_usd"] = credito.Value;
+            else o.Remove("credito_usd");
+            PorPlano(o);
             Caminhos.GravarAtomico(Arquivo, Json.Write(o));
+        }
+
+        // O plano do Claude e o crédito dele ("plano" e "credito_do_plano_usd"), para o atalho claude-credito contar o mesmo
+        // valor do anel quando o crédito não foi informado: o atalho não lê a credencial do Claude Code, e quem sabe o
+        // plano é o Pulso (pedido do dono, 10/12/2026). Grava só quando mudou, só com o plano conhecido e só num PC com a
+        // API configurada (não cria a pasta onde ela não existe)
+        public static void PublicarPlano()
+        {
+            if (!CofreDaApi.Tem && !CofreDaApi.MantidaNoArquivo && !Directory.Exists(CofreDaApi.Pasta)) return;
+            var o = Atual();
+            if (PorPlano(o)) Caminhos.GravarAtomico(Arquivo, Json.Write(o));
+        }
+
+        // Põe o plano no arquivo lido; devolve se mudou algo. Sem plano conhecido (o Claude ainda sem leitura), fica o que
+        // estava. Plano sem crédito de API (Pro, Free) vai com crédito 0: o atalho entende que falta informar o valor
+        static bool PorPlano(Dictionary<string, object> o)
+        {
+            string plano;
+            double credito = ApiAnthropic.CreditoDoPlano(out plano) ?? 0;
+            if (plano == null) return false;
+            object antes, valorAntes;
+            o.TryGetValue("plano", out antes);
+            o.TryGetValue("credito_do_plano_usd", out valorAntes);
+            if (plano == antes as string && valorAntes != null && Convert.ToDouble(valorAntes, CultureInfo.InvariantCulture) == credito) return false;
+            o["plano"] = plano;
+            o["credito_do_plano_usd"] = credito;
+            return true;
+        }
+
+        // O arquivo como está, para regravar trocando só os próprios campos
+        static Dictionary<string, object> Atual()
+        {
+            var o = new Dictionary<string, object>();
+            try
+            {
+                if (!File.Exists(Arquivo)) return o;
+                var lido = Json.Parse(Caminhos.LerCompartilhado(Arquivo).TrimStart('﻿')) as IDictionary<string, object>;
+                if (lido != null) foreach (var kv in lido) o[kv.Key] = kv.Value;
+            }
+            catch (Exception e) { Log.Erro("ler o ciclo do crédito da API", e); }
+            return o;
         }
     }
 

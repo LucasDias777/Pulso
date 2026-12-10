@@ -30,6 +30,10 @@ namespace Pulso
         // conta bateu o limite (429 sem números ou tarefa encerrada no limite), já abre esgotado
         void CarregarUltimo()
         {
+            // A leitura salva (do servidor, quase sempre) é o que a tela tem: evento de sessão mais velho que ela não passa
+            // por cima. Sem isto, o último evento dos arquivos (de ontem, por exemplo) cobria a leitura do servidor de hoje
+            // até a próxima consulta (pedido do dono, 10/12/2026: o cartão do Codex mostrava outro valor por 1 a 2 s)
+            lock (Estado.Trava) ultimoEvento = Estado.Codex.Confirmado ?? DateTime.MinValue;
             if (!Directory.Exists(Caminhos.CodexSessoes)) return;
             try
             {
@@ -171,7 +175,8 @@ namespace Pulso
             DateTime quando = Json.Data(o, "timestamp") ?? DateTime.UtcNow;
             lock (Estado.Trava)
             {
-                if (quando < ultimoEvento) return false;
+                // Mais velho que o mostrado: trouxe números, mas a partida não precisa procurar outro ainda mais antigo
+                if (quando < ultimoEvento) { comJanelas = true; return false; }
                 ultimoEvento = quando;
                 var p = Estado.Codex;
                 // Evento comum é a foto inteira: janela que não veio não existe no plano (o Pro do Codex ficou sem a de 5h

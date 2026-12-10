@@ -23,6 +23,39 @@ namespace Pulso
             { "opencode", "M16 6H8v12h8V6zm4 16H4V2h16v20z" },
         };
 
+        // O logo do Pulso (tools\gerar-icone.ps1: disco, trilho, arco de consumo e miolo) em vetor, nítido em qualquer DPI.
+        // fracao = quanto do anel o arco verde cobre: o logo de sempre tem 250°; no cartão de versão nova o arco é o
+        // andamento da atualização
+        public const float ArcoDoLogo = 250f / 360f;
+
+        public static void Logo(Graphics g, float x, float y, float t, float fracao)
+        {
+            var est = g.SmoothingMode;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            float m = t * 0.04f, d = t - 2 * m;
+            using (var b = new SolidBrush(Color.Black)) g.FillEllipse(b, x + m, y + m, d, d);
+            float esp = t * 0.15f, r0 = m + esp / 2 + t * 0.05f, dr = t - 2 * r0;
+            using (var p = new Pen(Color.FromArgb(48, 48, 48), esp)) g.DrawEllipse(p, x + r0, y + r0, dr, dr);
+            fracao = Math.Max(0, Math.Min(1, fracao));
+            if (fracao >= 0.999f)
+                using (var p = new Pen(Color.FromArgb(0, 255, 136), esp)) g.DrawEllipse(p, x + r0, y + r0, dr, dr);
+            else if (fracao > 0)
+                using (var p = new Pen(Color.FromArgb(0, 255, 136), esp) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                    g.DrawArc(p, x + r0, y + r0, dr, dr, -90, Math.Max(1, 360 * fracao));
+            float c = t * 0.13f;
+            using (var b = new SolidBrush(Color.FromArgb(232, 232, 234))) g.FillEllipse(b, x + t / 2 - c, y + t / 2 - c, 2 * c, 2 * c);
+            g.SmoothingMode = est;
+        }
+
+        // O "d" da marca (viewBox 24×24, regra par-ímpar) para a página dos Relatórios; nulo para quem é só letra
+        public static string Trilha(string provedor)
+        {
+            if (provedor == "claude" || provedor == "anthropic-api") return Claude;
+            if (provedor == "codex") return OpenAI;
+            string d;
+            return Outros.TryGetValue(provedor, out d) ? d : null;
+        }
+
         static readonly Dictionary<string, GraphicsPath> cache = new Dictionary<string, GraphicsPath>();
 
         static GraphicsPath Base(string provedor)

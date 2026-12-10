@@ -10,6 +10,7 @@ namespace Pulso
     static class Programa
     {
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
 
         [STAThread]
         static void Main(string[] args)
@@ -41,6 +42,21 @@ namespace Pulso
                 Mensagens.Enviar(4, "");
                 return;
             }
+            // Diagnóstico: o aviso de versão nova com uma versão de exemplo, no cartão ao lado da cápsula ou na notificação
+            // do Windows (--previa-atualizacao [cartao|windows]). No cartão, Instalar agora finge a instalação
+            if (args.Length > 0 && args[0] == "--previa-atualizacao")
+            {
+                Mensagens.Enviar(8, args.Length > 1 ? args[1] : "cartao");
+                return;
+            }
+            // Botão ou clique na notificação do Windows (endereço pulso:…): o Windows abre um Pulso.exe novo, que só repassa
+            // o pedido ao aberto e o deixa vir para a frente. Com o Pulso fechado, abre normalmente
+            if (args.Length > 0 && args[0].StartsWith(NotificacaoDoWindows.Protocolo, StringComparison.OrdinalIgnoreCase))
+            {
+                AllowSetForegroundWindow(-1);
+                if (Mensagens.Enviar(9, args[0])) return;
+                args = new string[0];
+            }
             if (args.Length > 1 && args[0] == "--captura")
             {
                 // --captura <pasta> [escala] [cinza]
@@ -55,6 +71,7 @@ namespace Pulso
                 Config.Carregar();
                 if (args.Length > 3) Config.Atual.Idioma = args[3]; // --bancada <pasta> <combinações> <pt|en|es>
                 EstadoSalvo.Carregar();
+                lock (Estado.Trava) foreach (var p in Estado.Todos) p.Aguardando = false;   // sem leitores aqui: desenha o que está salvo
                 NotchJanela.Bancada(System.IO.Path.GetFullPath(args[1]), args.Length > 2 ? args[2] : "1x0.8,1x1,1x1.25,1.25x0.8,1.25x1,1.25x1.25,1.5x0.8,1.5x1,1.5x1.25");
                 return;
             }
@@ -172,11 +189,13 @@ namespace Pulso
         readonly ContextMenuStrip menuNotch = new ContextMenuStrip();
         readonly System.Windows.Forms.Timer limitesRelogio = new System.Windows.Forms.Timer { Interval = 30000 };
         Configuracoes config;
+        readonly SynchronizationContext contexto;
         public bool AtalhoAtivo { get; private set; }
 
         public App(bool inicio)
         {
             SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
+            contexto = SynchronizationContext.Current;
             Estado.Iniciar(SynchronizationContext.Current);
 
             mensagens = new Mensagens();
@@ -187,6 +206,10 @@ namespace Pulso
                 else if (tipo == 4) Cartao.Mostrar(Avisos.Exemplo());
                 else if (tipo == 6) Sair(); // instalar/atualizar/desinstalar precisam do Pulso fechado
                 else if (tipo == 7) Limites.Parou(texto); // o hook dos limites parou um agente
+                // Estes dois depois que a mensagem volta: ela chega de outro processo por SendMessage, e durante ela o
+                // Windows recusa as chamadas do WinRT da notificação (E_UNEXPECTED, visto em 10/12/2026)
+                else if (tipo == 8) contexto.Post(delegate { PreviaDaVersao(texto); }, null);
+                else if (tipo == 9) contexto.Post(delegate { PeloEndereco(texto); }, null); // botão ou clique na notificação do Windows
                 else if (tipo == 5)
                     // Diagnóstico: grava a próxima combinação como nas Configurações e registra no log
                     Atalhos.Gravar((m, k) => Log.Info("teste de atalho: " + Atalhos.Texto(m, (int)k) + (TrocarAtalho(m, (int)k) ? " registrado" : " recusado (em uso)")),
@@ -203,6 +226,7 @@ namespace Pulso
                         return;
                     }
                     Notch.Capturar(texto);
+                    Cartao.Fotografar(System.IO.Path.Combine(texto, "aviso.png"));
                     Retrato(texto);
                     try { Configuracoes.Capturar(this, texto); } catch (Exception e) { Log.Erro("captura das configurações", e); }
                 }
@@ -213,10 +237,33 @@ namespace Pulso
             Notch.AbrirConfig += AbrirConfig;
             Notch.PedirAtualizacao += Atualizar;
             Bandeja.Estilizar(menuNotch);
+            PorCimaDaCapsula(menuNotch);
             Notch.AbrirMenu += p =>
             {
                 bandeja.Montar(menuNotch, Notch.ProvedorEm(p) ?? Config.Atual.Provedores[0]);
-                menuNotch.Show(p);
+                // A cápsula não toma o foco, e o Windows só fecha um menu ao clicar fora dele quando quem o abriu é a
+                // janela ativa: sem isto o menu ficava aberto para sempre (é o que o ícone da bandeja também faz)
+                var frente = Nativo.GetForegroundWindow();
+                if (frente != Notch.Handle) antesDoMenu = frente;
+                Nativo.SetForegroundWindow(Notch.Handle);
+                // Ao lado da cápsula, para o lado de dentro da tela e na altura do clique: aberto no ponto do clique,
+                // encostado na borda da tela, ele ficava em cima dos anéis
+                var c = Rectangle.Round(Notch.CorpoTela);
+                const int folga = 6;
+                switch (Notch.BordaAtual)
+                {
+                    case Borda.Direita: menuNotch.Show(new Point(c.Left - folga, p.Y), ToolStripDropDownDirection.BelowLeft); break;
+                    case Borda.Esquerda: menuNotch.Show(new Point(c.Right + folga, p.Y), ToolStripDropDownDirection.BelowRight); break;
+                    case Borda.Cima: menuNotch.Show(new Point(p.X, c.Bottom + folga), ToolStripDropDownDirection.BelowRight); break;
+                    default: menuNotch.Show(new Point(p.X, c.Top - folga), ToolStripDropDownDirection.AboveRight); break;
+                }
+            };
+            // Fechado sem escolher nada (Esc): o foco volta para a janela em que a pessoa estava. Quando ela clica em
+            // outra janela, é essa que já está na frente, e nada muda
+            menuNotch.Closed += (s, e) =>
+            {
+                if (e.CloseReason != ToolStripDropDownCloseReason.ItemClicked && antesDoMenu != IntPtr.Zero && Nativo.GetForegroundWindow() == Notch.Handle)
+                    Nativo.SetForegroundWindow(antesDoMenu);
             };
 
             bandeja = new Bandeja(this);
@@ -249,8 +296,39 @@ namespace Pulso
             codex.Iniciar();
             codexProjetos.Iniciar();
             foreach (var f in Extras.Criar()) { extras[f.Key] = f.Value; f.Value.Iniciar(); }
-            Atualizacao.NovaVersao += bandeja.AvisarAtualizacao;
+            Atualizacao.NovaVersao += AvisarVersaoNova;
             Atualizacao.Iniciar(SynchronizationContext.Current, Sair);
+        }
+
+        // Versão nova achada pela procura automática (pedido do dono, 10/12/2026: propostas B e D). Com a cápsula à
+        // vista, o cartão ao lado dela, com o que mudou e o botão de instalar; com ela escondida ou em tela cheia, a
+        // notificação do Windows com os botões, que fica guardada na central de notificações
+        void AvisarVersaoNova()
+        {
+            var n = Atualizacao.Novidade;
+            if (n == null) return;
+            if (Notch.Visible) Cartao.MostrarVersao(n);
+            else bandeja.AvisarAtualizacao(n);
+        }
+
+        // pulso:atualizar (botão Instalar agora) ou pulso:atualizacoes (clique no corpo da notificação)
+        void PeloEndereco(string endereco)
+        {
+            string pedido = endereco.Substring(NotificacaoDoWindows.Protocolo.Length).Trim('/', ' ').ToLowerInvariant();
+            if (pedido == "atualizar" && Atualizacao.Aplicar()) return;
+            AbrirAtualizacoes();
+        }
+
+        // Diagnóstico (--previa-atualizacao): a versão seguinte a esta, com três mudanças de exemplo
+        void PreviaDaVersao(string onde)
+        {
+            var partes = Instalacao.Versao.Split('.');
+            int ultima;
+            if (int.TryParse(partes[partes.Length - 1], out ultima)) partes[partes.Length - 1] = (ultima + 1).ToString();
+            var n = new Novidade { Versao = string.Join(".", partes), Mudancas = 3, Previa = true };
+            n.Itens.AddRange(new[] { "Cantos arredondados também no Windows 10", "Menu da cápsula fecha ao clicar fora", "Aviso de versão nova com o que mudou" });
+            if (onde == "windows") bandeja.AvisarAtualizacao(n);
+            else Cartao.MostrarVersao(n);
         }
 
         // Diagnóstico: o que o Pulso está mostrando agora, em JSON (para conferir contra a fonte)
@@ -276,6 +354,19 @@ namespace Pulso
                 System.IO.File.WriteAllText(System.IO.Path.Combine(pasta, "estado.json"), Json.Write(o));
             }
             catch (Exception e) { Log.Erro("retrato", e); }
+        }
+
+        IntPtr antesDoMenu;   // janela que estava na frente quando o menu da cápsula abriu
+
+        // A cápsula se repõe por cima de todas as janelas a cada segundo, e passava por cima do próprio menu. Com ela
+        // de dona, o Windows mantém o menu (e o submenu) sempre na frente dela
+        public void PorCimaDaCapsula(ToolStripDropDown m)
+        {
+            m.Opened += delegate
+            {
+                Nativo.PorDono(m.Handle, Notch.Handle);
+                Nativo.SetWindowPos(m.Handle, Nativo.HWND_TOPMOST, 0, 0, 0, 0, Nativo.SWP_NOMOVE | Nativo.SWP_NOSIZE | Nativo.SWP_NOACTIVATE);
+            };
         }
 
         // Voltou para a janela de uma sessão concluída: ela foi vista, sai da lista do cartão

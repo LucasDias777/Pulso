@@ -52,7 +52,8 @@ namespace Pulso
         protected abstract string Detectar();
         protected abstract Leitura Consultar();
 
-        public void Iniciar() { relogio = new Timer(delegate { Tique(); }, null, 1500, 15000); }
+        // A primeira volta sai logo (era em 1,5 s): até ela, o anel fica em "…" (ver Estado.Lido)
+        public void Iniciar() { relogio = new Timer(delegate { Tique(); }, null, 400, 15000); }
 
         // Pede a leitura nesta mesma volta (chamado de dentro do Detectar, que roda antes da consulta)
         protected void LerAgora() { proxima = DateTime.MinValue; }
@@ -121,7 +122,11 @@ namespace Pulso
                     Estado.Avisar();
                 }
             }
-            finally { ocupado = 0; }
+            finally
+            {
+                ocupado = 0;
+                Estado.Lido(Id);   // leu, falhou, não está instalado ou está desligado: a tela já pode mostrar o que há
+            }
         }
 
         protected static Exception Raiz(Exception e)

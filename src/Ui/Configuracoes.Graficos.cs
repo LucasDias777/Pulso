@@ -437,7 +437,8 @@ namespace Pulso
                 }
                 // O traço por último, para passar por cima do realce de quem está sob o cursor enquanto desliza
                 float cx = j.CentroDoTraco(Id, centro, new RectangleF(x, y, w, h));
-                j.Preencher(g, new RectangleF(cx - j.E(9), base_ - j.E(3), j.E(18), j.E(3)), j.E(1.5f), j.c.Accent);
+                // 40 px (eram 18; pedido do dono, 10/12/2026: "um pouco mais comprida", duas vezes: 18 → 28 → 40)
+                j.Preencher(g, new RectangleF(cx - j.E(20), base_ - j.E(3), j.E(40), j.E(3)), j.E(1.5f), j.c.Accent);
             }
         }
 
@@ -475,58 +476,20 @@ namespace Pulso
             blocos.Add(Tendencia(ate, dados));
             if (!dia) blocos.Add(DiaADia(de, ate, regs, series, indice, dados));
 
-            // Exportar como na Visão geral, mas com os números dos gráficos; no navegador, os gráficos desenhados como aqui
+            // Exportar como na Visão geral, mas com os números dos gráficos; no navegador, os mesmos gráficos em SVG
             var graficos = blocos.ToList();
             var cult = Idioma.Cultura;
             string agrupado = new[] { "Provedor", "Modelo", "Projeto" }[relGrupo].T().ToLower(cult);
-            string titulo = Relatorio.Titulo(relPeriodo, de, ate, relDesloc) + (relProvedor != null ? " · " + Relatorio.NomeProvedor(relProvedor) : "") + " · " + "Agrupado por {0}".T(agrupado);
+            string tipo = "Consumo".T() + " · " + "Gráficos".T(), titulo = Relatorio.Titulo(relPeriodo, de, ate, int.MinValue);
+            string filtros = (relProvedor != null ? Relatorio.NomeProvedor(relProvedor) : "Todos os provedores".T()) + " · " + "Agrupado por {0}".T(agrupado);
             string nome = "graficos" + Relatorio.NomeArquivo(relPeriodo, de).Substring("consumo".Length) + "-" + new[] { "provedor", "modelo", "projeto" }[relGrupo] + (relProvedor != null ? "-" + relProvedor : "");
             blocos.Add(BA("Exportar".T(), LegendaRelatorios(), new Exportacao
             {
                 Id = "rel-g-exp",
                 Csv = delegate { SalvarCsv(nome, () => Relatorio.CsvGraficos(dados)); },
-                Html = delegate
-                {
-                    int largura;
-                    string png = FotoDosGraficos(graficos, out largura);
-                    AbrirHtml(nome, () => Relatorio.HtmlGraficos(dados, titulo, png, largura));
-                },
+                Html = delegate { AbrirHtml(nome, () => PaginaDosBlocos(tipo, titulo, filtros, graficos, null, LegendaRelatorios())); },
             }));
             return blocos;
-        }
-
-        // Os gráficos desenhados como na janela (sem o cursor), em PNG base64, para a página do navegador; 'largura' em px
-        // de tela (a imagem tem a densidade do monitor)
-        string FotoDosGraficos(List<Bloco> blocos, out int largura)
-        {
-            var guardados = alvos.ToList();
-            var dicasGuardadas = dicas.ToList();
-            string cursor = sobre;
-            sobre = null;
-            paraExportar = true;
-            try
-            {
-                float w = Corpo.Width - E(40);
-                float alt;
-                using (var b = new Bitmap(1, 1))
-                using (var g = Graphics.FromImage(b)) alt = DesenharBlocos(g, blocos, 0, 0, w);   // mede
-                using (var b = new Bitmap((int)Math.Ceiling(w + E(40)), (int)Math.Ceiling(alt + E(24))))
-                using (var g = Graphics.FromImage(b))
-                {
-                    g.SmoothingMode = SmoothingMode.AntiAlias;
-                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                    g.Clear(c.Pane);
-                    DesenharBlocos(g, blocos, E(20), E(4), w);
-                    largura = (int)Math.Round(b.Width / k);
-                    using (var ms = new System.IO.MemoryStream())
-                    {
-                        b.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
-                        return Convert.ToBase64String(ms.ToArray());
-                    }
-                }
-            }
-            catch (Exception e) { Log.Erro("desenhar gráficos para o navegador", e); largura = 0; return null; }
-            finally { paraExportar = false; alvos.Clear(); alvos.AddRange(guardados); dicas.Clear(); dicas.AddRange(dicasGuardadas); sobre = cursor; }
         }
 
         // Os pontos de cada linha, como linhas da exportação
@@ -830,7 +793,7 @@ namespace Pulso
             grafico.Clicavel = i => limites[i, 1] >= PrimeiroDia;
             grafico.Abrir = i => IrPara(relDesloc - (n - 1 - i));
             string quantos = relPeriodo == Relatorio.Periodo.Dia ? "Últimos 14 dias".T() : relPeriodo == Relatorio.Periodo.Semana ? "Últimas 12 semanas".T() : "Últimos 12 meses".T();
-            return BA("Tendência".T(), "{0} até o período escolhido. Clique numa coluna para abrir o período.".T(quantos),
+            return BA("Tendência".T(), "{0} até o período escolhido.".T(quantos) + " " + "Clique numa coluna para abrir o período.".T(),
                 grafico, series.Count > 3 ? new LegendaCores { Series = series } : null);
         }
 
@@ -1077,7 +1040,7 @@ namespace Pulso
                 return j.E(12) + j.peq.Linha + j.E(14) + Plot(j) + j.E(6) + j.peq.Linha + j.E(12) + j.Chips(null, 0, 0, w - j.E(24), Itens(), j.c.Group) + j.E(12);
             }
 
-            static double Teto(double max)
+            public static double Teto(double max)
             {
                 if (max <= 0) return 1;
                 double e = Math.Pow(10, Math.Floor(Math.Log10(max))), m = max / e;

@@ -22,7 +22,7 @@ namespace Pulso
     // próprio exe com --desinstalar). Instalar, atualizar e desinstalar passam pelo Assistente: nenhum console à vista.
     static class Instalacao
     {
-        public const string Versao = "1.7.1";
+        public const string Versao = "1.7.2";
         const string ChaveApp = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\Pulso";
 
         public static string Pasta
@@ -181,6 +181,8 @@ namespace Pulso
                 }
                 Config.Carregar();
                 Integracao.IniciarComWindows(Config.Atual.IniciarComWindows);
+                // Nome e ícone das notificações do Windows e o endereço pulso: dos botões delas
+                try { NotificacaoDoWindows.Registrar(); } catch (Exception e) { Log.Erro("registrar a notificação do Windows", e); }
                 Log.Info("instalado em " + Pasta + " (versão " + Versao + ")");
                 return null;
             }
@@ -236,6 +238,7 @@ namespace Pulso
                 AjustarAtalho(AtalhoAreaDeTrabalho, false);
                 j.Etapa(75, "Removendo a entrada em Aplicativos…".T());
                 try { Registry.CurrentUser.DeleteSubKeyTree(ChaveApp, false); } catch { }
+                NotificacaoDoWindows.Remover();
                 if (apagarDados && Directory.Exists(Caminhos.Dados))
                 {
                     j.Etapa(90, "Apagando as configurações e o histórico…".T());

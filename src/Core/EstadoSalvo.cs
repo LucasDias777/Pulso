@@ -34,13 +34,11 @@ namespace Pulso
         {
             { "pro", new Dictionary<string, double> { { "session", 0.021 }, { "weekly_all", 0.0029 } } },
             { "max_5x", new Dictionary<string, double> { { "session", 0.0044 }, { "weekly_all", 0.00061 }, { "weekly_scoped", 0.00125 } } },
-            // Ultra: primeira medida real, em 08/12/2026, do zero da semana no dia do upgrade (só Fable 5.2, só este PC). Em
-            // US$58 de custo com peso (US$23 puros) a semana do Fable passou por 2, 3 e 4 pontos e a geral por 1 e 2, com o
-            // começo adiantado (uso que não aparece nos transcritos): pelo intervalo entre os pontos, a do Fable dá
-            // 0,00063 a 0,00087, e a geral fica na metade dela (a regra oficial, medida no Max 5x).
-            // É 1,5x a semana do Max 5x, não o dobro que se supunha. Poucos pontos: a calibração do próprio Pulso acerta
-            // nas primeiras horas de uso
-            { "max_20x", new Dictionary<string, double> { { "session", 0.0011 }, { "weekly_all", 0.0004 }, { "weekly_scoped", 0.0008 } } },
+            // Ultra: média das calibrações do Pulso de 08/12 16:41 a 09/12 17:12 (versão com peso, este PC): semana do Fable
+            // 0,000635 em 8 trechos (±5%), semana geral 0,000339 em 4 trechos (±11%). A partida de antes (0,0008 e 0,0004)
+            // saiu de 3 a 5 pontos do dia do upgrade e ficava 26% e 18% alta. Dá ~1,8x a semana do Max 5x e ~2x a do Fable
+            // (pedido do dono, 10/12/2026: "pode fazer então, se ficar melhor")
+            { "max_20x", new Dictionary<string, double> { { "session", 0.0011 }, { "weekly_all", 0.00034 }, { "weekly_scoped", 0.00064 } } },
         };
         static readonly object trava = new object();
         static DateTime ultimaGravacao = DateTime.MinValue;
@@ -122,7 +120,16 @@ namespace Pulso
         static void Restaurar(Provedor p, IDictionary<string, object> o)
         {
             if (o == null) return;
+            // Presente na sessão anterior: o anel entra na cápsula já na abertura, junto com os outros, em vez de surgir
+            // depois da primeira verificação (pedido do dono, 10/12/2026). A verificação confirma ou tira logo em seguida
+            // (estado gravado antes deste campo: quem tem leitura salva estava presente, porque só esses são lidos)
+            var lidas = Json.Arr(o, "janelas");
+            bool estava = Json.Bool(o, "presente") ?? (lidas != null && lidas.Any());
+            if (estava && !p.Presente) { p.Presente = true; p.Ausencia = null; }
             p.Confirmado = Json.Data(o, "confirmado");
+            // Leitura salva com menos de 5 min (Pulso reaberto ou recompilado): já vale, a tela não espera a primeira
+            // leitura desta sessão. Mais velha que isso (de ontem, por exemplo), fica em "…" até o leitor responder
+            if (p.Confirmado.HasValue && DateTime.UtcNow - p.Confirmado.Value < TimeSpan.FromMinutes(5)) p.Aguardando = false;
             p.Fonte = Json.Str(o, "fonte");
             p.Plano = Json.Str(o, "plano");
             var js = Json.Arr(o, "janelas");
@@ -156,7 +163,7 @@ namespace Pulso
             return new Dictionary<string, object>
             {
                 { "confirmado", p.Confirmado.HasValue ? (object)Tempo.UnixMs(p.Confirmado.Value) : null },
-                { "fonte", p.Fonte }, { "plano", p.Plano }, { "janelas", js },
+                { "fonte", p.Fonte }, { "plano", p.Plano }, { "presente", p.Presente }, { "janelas", js },
             };
         }
 

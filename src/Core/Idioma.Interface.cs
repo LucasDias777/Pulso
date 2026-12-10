@@ -81,6 +81,22 @@ namespace Pulso
             { "Atualizar o Pulso (versão nova)", "Update Pulso (new version)", "Actualizar Pulso (versión nueva)" },
             { "Versão nova do Pulso", "New version of Pulso", "Nueva versión de Pulso" },
             { "Há uma atualização disponível. Clique para ver e instalar.", "An update is available. Click to see and install it.", "Hay una actualización disponible. Haz clic para verla e instalarla." },
+
+            // Versão nova: a notificação do Windows com botões e o cartão ao lado da cápsula. "Instalar agora", e não
+            // "Atualizar agora": esse já é o item do menu que atualiza a leitura ("Refresh now")
+            { "Pulso {0} disponível", "Pulso {0} available", "Pulso {0} disponible" },
+            { "Você está na {0}. Instalar leva alguns segundos e mantém as configurações.", "You're on {0}. Installing takes a few seconds and keeps your settings.", "Estás en la {0}. Instalar tarda unos segundos y mantiene la configuración." },
+            { "Instalar agora", "Install now", "Instalar ahora" },
+            { "Depois", "Later", "Después" },
+            { "Versão nova · você está na {0}", "New version · you're on {0}", "Versión nueva · estás en la {0}" },
+            { "1 mudança nova no GitHub", "1 new change on GitHub", "1 cambio nuevo en GitHub" },
+            { "{0} mudanças novas no GitHub", "{0} new changes on GitHub", "{0} cambios nuevos en GitHub" },
+            { "Atualizando · {0}%", "Updating · {0}%", "Actualizando · {0}%" },
+            { "Instalado, reabrindo…", "Installed, reopening…", "Instalado, reabriendo…" },
+            { "Reabrindo o Pulso…", "Reopening Pulso…", "Reabriendo Pulso…" },
+            { "Tentar de novo", "Try again", "Reintentar" },
+            { "Fechar", "Close", "Cerrar" },
+            { "A atualização não começou. Tente de novo em instantes.", "The update didn't start. Try again in a moment.", "La actualización no empezó. Inténtalo de nuevo en un momento." },
             { "Configurações…", "Settings…", "Configuración…" },
             { "Sair do Pulso", "Quit Pulso", "Salir de Pulso" },
 

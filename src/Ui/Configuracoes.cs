@@ -71,22 +71,25 @@ namespace Pulso
                 c.Btn = A(13, 0, 0, 0); c.BtnHover = A(23, 0, 0, 0);
             }
             // Destaque como nos controles do Windows 11: Accent Light 2 + texto preto no escuro, Accent Dark 1 + branco no claro
-            c.Accent = Paleta.Hex("#0a7aff"); c.OnAccent = Color.White;
+            var w = DestaqueDoWindows(Escuro ? 1 : 4);
+            c.Accent = w ?? Paleta.Hex("#0a7aff");
+            c.OnAccent = w.HasValue && Escuro ? Color.Black : Color.White;
+            return c;
+        }
+
+        // Um tom da cor de destaque do Windows (1 = Accent Light 2, 4 = Accent Dark 1); nulo se o Windows não informa
+        static Color? DestaqueDoWindows(int i)
+        {
             try
             {
                 using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent"))
                 {
                     var p = k != null ? k.GetValue("AccentPalette") as byte[] : null;
-                    if (p != null && p.Length >= 32)
-                    {
-                        int i = Escuro ? 1 : 4;
-                        c.Accent = Color.FromArgb(p[i * 4], p[i * 4 + 1], p[i * 4 + 2]);
-                        c.OnAccent = Escuro ? Color.Black : Color.White;
-                    }
+                    if (p != null && p.Length >= 32) return Color.FromArgb(p[i * 4], p[i * 4 + 1], p[i * 4 + 2]);
                 }
             }
             catch { }
-            return c;
+            return null;
         }
 
         // ---------- estado ----------
@@ -126,7 +129,7 @@ namespace Pulso
         Relatorio.Periodo relPeriodo = Relatorio.Periodo.Semana;
         int relDesloc;
         string relProvedor;
-        int relVista;          // 0 = Visão geral, 1 = Gráficos
+        int relVista;          // 0 = Visão geral, 1 = Gráficos, 2 = API (Configuracoes.Api.cs)
         int relGrupo;          // Gráficos agrupados por 0 = provedor, 1 = modelo, 2 = projeto
         bool relCalendario;    // calendário do período aberto
         DateTime relCalMes;    // primeiro dia do mês (ou do ano, no Mês) que o calendário mostra
@@ -168,6 +171,8 @@ namespace Pulso
             FormClosed += delegate { Estado.Mudou -= AoMudarEstado; };
             Atualizacao.Mudou += AoMudarAtualizacao;
             FormClosed += delegate { Atualizacao.Mudou -= AoMudarAtualizacao; };
+            // Abre e fecha suave, como a janela da chave (pedido do dono, 10/12/2026); as fotos de diagnóstico não animam
+            new Esmaecer(this, () => !SemAtivar);
         }
 
         void AoMudarEstado() { if ((aba == 0 || aba == AbaLimites) && !IsDisposed) Invalidate(); }
@@ -185,19 +190,19 @@ namespace Pulso
 
         protected override bool ShowWithoutActivation { get { return SemAtivar; } }
 
-        [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int atributo, ref int valor, int tamanho);
+        bool cantoAMao;   // Windows 10: o canto arredondado da janela é recortado aqui (ver Nativo.CantoAMao)
 
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            try
-            {
-                int sim = Escuro ? 1 : 0, redondo = 2;
-                DwmSetWindowAttribute(Handle, 20, ref sim, 4);      // DWMWA_USE_IMMERSIVE_DARK_MODE
-                DwmSetWindowAttribute(Handle, 33, ref redondo, 4);  // DWMWA_WINDOW_CORNER_PREFERENCE = arredondado
-            }
-            catch { }
+            try { int sim = Escuro ? 1 : 0; Nativo.DwmSetWindowAttribute(Handle, 20, ref sim, 4); } catch { }   // DWMWA_USE_IMMERSIVE_DARK_MODE
+            cantoAMao = Nativo.CantoAMao(Handle);
+            RecortarCanto();
         }
+
+        void RecortarCanto() { if (cantoAMao && IsHandleCreated) Nativo.RecortarCanto(Handle, Size, (int)Math.Round(E(Nativo.RaioDoCanto))); }
+
+        protected override void OnSizeChanged(EventArgs e) { base.OnSizeChanged(e); RecortarCanto(); }
 
         static Icon IconeApp()
         {
@@ -337,28 +342,22 @@ namespace Pulso
             float t = E(28), meio = E(29);
             DesenharLogo(g, r.X + E(14), meio - t / 2, t);
             Tx.Linha(g, marca, "Pulso", c.Text, c.Side, r.X + E(14) + t + E(11), meio - marca.Linha / 2, Tx.Alinhar.Esquerda, 0);
-            float x = r.X + E(8), w = r.Width - E(16), y = r.Y + E(66);
+            float x = r.X + E(8), w = r.Width - E(16), y = r.Y + E(66), topo = y, alvo = 0;
             for (int i = 0; i < NomesAbas.Length; i++)
             {
                 int idx = i;
+                if (aba == i) alvo = y + E(18);
                 LinhaLateral(g, new RectangleF(x, y, w, E(36)), "aba" + i, NomesAbas[i].T(), SeloDaAba[i], aba == i, delegate { MostrarAba(idx); });
                 y += E(38);
             }
+            // O traço da aba escolhida desliza até a nova, como o das abas dos Relatórios (pedido do dono, 10/12/2026); o
+            // fundo da linha troca na hora. Desenhado por último, para passar por cima das outras linhas no caminho
+            float cy = CentroDoTraco("lateral", alvo, new RectangleF(x - E(1), topo, E(6), y - topo));
+            Preencher(g, new RectangleF(x, cy - E(9), E(3), E(18)), E(2), c.Accent);
             LinhaLateral(g, new RectangleF(x, r.Bottom - E(8) - E(36), w, E(36)), "sair", "Encerrar o Pulso".T(), 4, false, delegate { Close(); app.Sair(); });
         }
 
-        // O ícone do app (tools\gerar-icone.ps1: disco, trilho, arco de consumo e miolo) em vetor, nítido em qualquer DPI
-        static void DesenharLogo(Graphics g, float x, float y, float t)
-        {
-            float m = t * 0.04f, d = t - 2 * m;
-            using (var b = new SolidBrush(Color.Black)) g.FillEllipse(b, x + m, y + m, d, d);
-            float esp = t * 0.15f, r0 = m + esp / 2 + t * 0.05f, dr = t - 2 * r0;
-            using (var p = new Pen(Color.FromArgb(48, 48, 48), esp)) g.DrawEllipse(p, x + r0, y + r0, dr, dr);
-            using (var p = new Pen(Color.FromArgb(0, 255, 136), esp) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-                g.DrawArc(p, x + r0, y + r0, dr, dr, -90, 250);
-            float c = t * 0.13f;
-            using (var b = new SolidBrush(Color.FromArgb(232, 232, 234))) g.FillEllipse(b, x + t / 2 - c, y + t / 2 - c, 2 * c, 2 * c);
-        }
+        static void DesenharLogo(Graphics g, float x, float y, float t) { Glifos.Logo(g, x, y, t, Glifos.ArcoDoLogo); }
 
         void LinhaLateral(Graphics g, RectangleF r, string id, string texto, int selo, bool sel, Action clique)
         {
@@ -366,7 +365,6 @@ namespace Pulso
             if (sel) fundo = Sobre(c.SelSoft, c.Side);
             else if (Sobre(id)) fundo = Sobre(c.Hover, c.Side);
             if (fundo != c.Side) Preencher(g, r, E(8), fundo);
-            if (sel) Preencher(g, new RectangleF(r.X, r.Y + E(9), E(3), r.Height - E(18)), E(2), c.Accent);
             var rs = new RectangleF(r.X + E(8), r.Y + (r.Height - E(20)) / 2, E(20), E(20));
             DesenharSelo(g, rs, selo);
             Tx.Linha(g, corpo, texto, c.Text, fundo, rs.Right + E(9), r.Y + (r.Height - corpo.Linha) / 2, Tx.Alinhar.Esquerda, 0);
@@ -444,9 +442,9 @@ namespace Pulso
             Tx.Linha(g, titulo, NomesAbas[aba].T(), c.Text, c.Pane, PaneX + E(24), 0, Tx.Alinhar.Esquerda, 0);
             var f = Fechar;
             bool hov = Sobre("fechar");
-            // Retângulo reto nos quatro cantos (pedido do dono, 09/12/2026). Antes o canto de cima à direita era
-            // arredondado à mão, para acompanhar a janela: no Windows 10, onde a janela é reta, sobrava um bico da cor do
-            // fundo no canto. No Windows 11 quem arredonda é o próprio sistema, que recorta a janela inteira
+            // Retângulo reto nos quatro cantos (pedido do dono, 09/12/2026): quem o faz acompanhar o canto arredondado é o
+            // recorte da janela inteira, do sistema no Windows 11 e nosso no 10 (Nativo.CantoAMao). Arredondado aqui à
+            // mão, sobrava um bico da cor do fundo quando a janela era reta
             if (hov)
                 using (var b = new SolidBrush(Paleta.Hex("#c42b1c"))) g.FillRectangle(b, f);
             float cx = f.X + f.Width / 2, cy = f.Y + f.Height / 2, s = E(5);
@@ -477,7 +475,6 @@ namespace Pulso
         float LarguraDaAjuda { get { return E(8) + E(17); } }
         void DesenharAjuda(Graphics g, float x, float meio, string texto, Color fundo)
         {
-            if (paraExportar) return;
             float d = E(17);
             var r = new RectangleF((float)Math.Round(x), (float)Math.Round(meio - d / 2), d, d);
             var area = RectangleF.Inflate(r, E(3), E(3));
@@ -566,9 +563,6 @@ namespace Pulso
 
         // Sem grupo: direto no painel (as abas dos Relatórios). Ajuda: a explicação do bloco, no "?" ao lado do título
         class Bloco { public string Secao, Ajuda; public List<Linha> Linhas; public bool SemGrupo; }
-        // Desenhando os gráficos para a página do navegador: lá não há cursor, então a explicação de cada bloco volta a
-        // ser texto embaixo dele, e nenhum "?" é desenhado
-        bool paraExportar;
 
         float DesenharConteudo(Graphics g, float x, float y, float w)
         {
@@ -576,7 +570,7 @@ namespace Pulso
             return DesenharBlocos(g, blocos, x, y, w);
         }
 
-        // Os blocos a partir de y; devolve onde terminam (também desenha os Gráficos para a página do navegador)
+        // Os blocos a partir de y; devolve onde terminam
         float DesenharBlocos(Graphics g, List<Bloco> blocos, float x, float y, float w)
         {
             bool primeiro = true;
@@ -592,7 +586,7 @@ namespace Pulso
                 else if (!primeiro) y += E(14);
                 else y += E(6);
                 primeiro = false;
-                var ls = paraExportar && b.Ajuda != null ? b.Linhas.Concat(new Linha[] { new Legenda { Texto = b.Ajuda } }).ToList() : b.Linhas;
+                var ls = b.Linhas;
                 var alturas = ls.Select(l => l.Altura(this, w)).ToList();
                 if (b.SemGrupo)
                 {
@@ -1232,7 +1226,7 @@ namespace Pulso
             l.Add(versao);
             var st = Atualizacao.Estado;
             var botoes = new List<Botao>();
-            if (st == Atualizacao.Situacao.Disponivel) botoes.Add(NovoBotao("atualizar", "Instalar atualização".T(), Atualizacao.Aplicar));
+            if (st == Atualizacao.Situacao.Disponivel) botoes.Add(NovoBotao("atualizar", "Instalar atualização".T(), () => Atualizacao.Aplicar()));
             bool ocupado = st == Atualizacao.Situacao.Procurando || st == Atualizacao.Situacao.Baixando;
             botoes.Add(new Botao
             {
@@ -1464,7 +1458,7 @@ namespace Pulso
                 });
             var filtros = new List<Linha> { I("Período".T(), periodo), I(NomeDoPeriodo(relPeriodo, relDesloc), new Botoes { Itens = botoesPeriodo }) };
             if (relCalendario) filtros.Add(NovoCalendario(de, ate));
-            filtros.Add(I("Provedor".T(), provedor));
+            if (relVista != 2) filtros.Add(I("Provedor".T(), provedor));   // na aba API só há a API
             if (relVista == 1)
             {
                 var grupo = NovoSeg("rel-grupo", new[] { "Provedor".T(), "Modelo".T(), "Projeto".T() }, relGrupo, i => relGrupo = i);
@@ -1473,9 +1467,14 @@ namespace Pulso
             }
             var blocos = new List<Bloco>
             {
-                new Bloco { SemGrupo = true, Linhas = new List<Linha> { new Abas { Id = "rel-vista", Opcoes = new[] { "Visão geral".T(), "Gráficos".T() }, Sel = relVista, Mudou = i => { relVista = i; rolagem = 0; } } } },
+                new Bloco { SemGrupo = true, Linhas = new List<Linha> { new Abas { Id = "rel-vista", Opcoes = new[] { "Visão geral".T(), "Gráficos".T(), "API".T() }, Sel = relVista, Mudou = i => { relVista = i; rolagem = 0; } } } },
                 new Bloco { Linhas = filtros },
             };
+            if (relVista == 2)
+            {
+                blocos.AddRange(RelatorioDaApi(de, ate));
+                return blocos;
+            }
             if (regs.Count == 0)
             {
                 blocos.Add(B(null, L("Nada registrado neste período.".T()), L(LegendaRelatorios())));
@@ -1548,14 +1547,20 @@ namespace Pulso
             blocos.Add(B("Por modelo".T(), Fatias(regs, r => r.Modelo, Relatorio.NomeModelo, total.Total, false).ToArray()));
             blocos.Add(B("Por projeto".T(), Fatias(regs, r => r.Projeto, Relatorio.NomeProjeto, total.Total, false).ToArray()));
 
+            // No navegador, os mesmos blocos (sem as abas e os filtros) e, recolhidas no fim, as tabelas com cada tipo de token
+            var conteudo = blocos.Skip(2).ToList();
             string nome = Relatorio.NomeArquivo(relPeriodo, de) + (relProvedor != null ? "-" + relProvedor : "");
-            string titulo = Relatorio.Titulo(relPeriodo, de, ate, relDesloc) + (relProvedor != null ? " · " + Relatorio.NomeProvedor(relProvedor) : "");
-            bool porDia = relPeriodo != Relatorio.Periodo.Dia;
+            string tipo = "Consumo".T() + " · " + "Visão geral".T(), titulo = Relatorio.Titulo(relPeriodo, de, ate, int.MinValue);
+            string provedores = relProvedor != null ? Relatorio.NomeProvedor(relProvedor) : "Todos os provedores".T();
             blocos.Add(BA("Exportar".T(), LegendaRelatorios(), new Exportacao
             {
                 Id = "rel-exp",
                 Csv = delegate { SalvarCsv(nome, () => Relatorio.Csv(regs)); },
-                Html = delegate { AbrirHtml(nome, () => Relatorio.Html(regs, titulo, porDia)); },
+                Html = delegate
+                {
+                    AbrirHtml(nome, () => PaginaDosBlocos(tipo, titulo, provedores, conteudo,
+                        Apendice("Todos os números".T(), Relatorio.Tabelas(regs, false) + "<p class=\"legenda\">" + Relatorio.E(Relatorio.NotaDosTokens) + "</p>"), LegendaRelatorios()));
+                },
             }));
             return blocos;
         }
@@ -1764,7 +1769,10 @@ namespace Pulso
             public float Ocupacao = 0.5f;                       // quanto da vaga a coluna ocupa
             public Func<int, bool> Clicavel;
             public Action<int> Abrir;                           // nulo = sem clique
+            public Func<long, string> Formato;                  // texto de um valor na legenda; nulo = tokens (a aba API passa dólares)
             float AlturaBarras(Configuracoes j) { return j.E(110); }
+            string Numero(long v) { return Formato != null ? Formato(v) : Relatorio.Compacto(v); }
+            string Quanto(long v) { return Formato != null ? Formato(v) : "{0} tokens".T(Relatorio.Compacto(v)); }
             public override float Altura(Configuracoes j, float w) { return j.E(12) + j.peq.Linha + j.E(10) + AlturaBarras(j) + j.E(6) + j.peq.Linha + j.E(10); }
             public override void Desenhar(Configuracoes j, Graphics g, float x, float y, float w, float h)
             {
@@ -1817,12 +1825,16 @@ namespace Pulso
                 {
                     // As três maiores partes da coluna; um só pedaço: o total já diz tudo
                     var partes = Enumerable.Range(0, Series.Count).Where(p => Valores[sob][p] > 0).OrderByDescending(p => Valores[sob][p])
-                        .Select(p => Series[p].Nome + " " + Relatorio.Compacto(Valores[sob][p])).ToList();
+                        .Select(p => Series[p].Nome + " " + Numero(Valores[sob][p])).ToList();
                     if (partes.Count < 2) partes.Clear();
                     else if (partes.Count > 3) partes = partes.Take(3).Concat(new[] { "…" }).ToList();
-                    legenda = Nomes[sob] + ": " + "{0} tokens".T(Relatorio.Compacto(Valores[sob].Sum())) + (partes.Count > 0 ? " (" + string.Join(" · ", partes) + ")" : "");
+                    legenda = Nomes[sob] + ": " + Quanto(Valores[sob].Sum()) + (partes.Count > 0 ? " (" + string.Join(" · ", partes) + ")" : "");
                 }
-                else if (maior > 0) legenda = "Pico: {0}, {1} tokens".T(Nomes[Valores.FindIndex(v => v.Sum() == maior)], Relatorio.Compacto(maior));
+                else if (maior > 0)
+                {
+                    string pico = Nomes[Valores.FindIndex(v => v.Sum() == maior)];
+                    legenda = Formato != null ? "Pico: {0}, {1}".T(pico, Formato(maior)) : "Pico: {0}, {1} tokens".T(pico, Relatorio.Compacto(maior));
+                }
                 else legenda = "Nada registrado neste período.".T();
                 float xl = xi + wi;
                 if (Series.Count > 1 && LegendaNoTopo)

@@ -47,10 +47,12 @@ namespace Pulso
             set { querVisivel = value; icone.Visible = value || avisando; }
         }
 
-        // Notificação do Windows de versão nova (no Windows 10 e 11 o balão do ícone da bandeja vira notificação). Sem o
-        // ícone nas Configurações, ele aparece só enquanto a notificação está na tela
-        public void AvisarAtualizacao()
+        // Notificação do Windows de versão nova, com os botões Instalar agora e Depois (NotificacaoDoWindows). Se o
+        // Windows não a aceitar, vai o balão de antes (no Windows 10 e 11 o balão do ícone da bandeja vira notificação,
+        // sem botões); sem o ícone nas Configurações, ele aparece só enquanto o balão está na tela
+        public void AvisarAtualizacao(Novidade n)
         {
+            if (NotificacaoDoWindows.MostrarAtualizacao(n)) return;
             avisando = true;
             icone.Visible = true;
             icone.ShowBalloonTip(10000, "Versão nova do Pulso".T(), "Há uma atualização disponível. Clique para ver e instalar.".T(), ToolTipIcon.Info);
@@ -114,7 +116,7 @@ namespace Pulso
             {
                 foreach (var id in cfg.Provedores)
                 {
-                    var p = Estado.Copia(id);
+                    var p = Estado.ParaMostrar(id);
                     var j = p.Principal;
                     string cab = j != null ? p.Nome + " — " + Texto.Pct(j.Atual, j.Estimado.HasValue && j.Estimado > j.Usado + 0.004) : "{0} — sem leitura".T(p.Nome);
                     if (p.Confirmado.HasValue && (DateTime.UtcNow - p.Confirmado.Value).TotalMinutes > 15) cab += " · " + Tempo.Ha(p.Confirmado.Value);
@@ -161,6 +163,7 @@ namespace Pulso
                 mover.DropDownItems.Add(new ToolStripSeparator());
                 mover.DropDownItems.Add(new ToolStripMenuItem("Centralizar".T(), null, delegate { cfg.PosicaoNaBorda = 0.5; cfg.Salvar(); app.Notch.Reposicionar(); }));
                 Estilizar((ToolStripDropDownMenu)mover.DropDown);
+                app.PorCimaDaCapsula(mover.DropDown);
                 m.Items.Add(mover);
                 m.Items.Add(new ToolStripMenuItem("Ocultar a cápsula".T(), null, delegate { app.Notch.AlternarVisivel(); }) { ShortcutKeyDisplayString = cfg.Atalho ? cfg.AtalhoTexto : null });
             }

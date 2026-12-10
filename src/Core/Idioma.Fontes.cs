@@ -91,6 +91,7 @@ namespace Pulso
             { "US$ {0:N2} de US$ {1:N0} · 1 tarefa", "US$ {0:N2} of US$ {1:N0} · 1 task", "US$ {0:N2} de US$ {1:N0} · 1 tarea" },
             { "US$ {0:N2} de US$ {1:N0} · {2} tarefas", "US$ {0:N2} of US$ {1:N0} · {2} tasks", "US$ {0:N2} de US$ {1:N0} · {2} tareas" },
             { "tarefa em andamento", "task in progress", "tarea en curso" },
+            { "O plano {0} não tem crédito de API: informe o crédito na janela da chave", "The {0} plan has no API credit: enter the credit in the key window", "El plan {0} no tiene crédito de API: indica el crédito en la ventana de la clave" },
             { "Registro do claude-credito sem as colunas esperadas", "The claude-credito log is missing the expected columns", "El registro de claude-credito no tiene las columnas esperadas" },
         };
     }

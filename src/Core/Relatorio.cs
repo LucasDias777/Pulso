@@ -214,43 +214,76 @@ namespace Pulso
 
         static string CampoCsv(string s) { return s.IndexOfAny(new[] { ';', '"', '\n', '\r' }) < 0 ? s : "\"" + s.Replace("\"", "\"\"") + "\""; }
 
-        // ---------- HTML ----------
-        public static string Html(List<Registro> regs, string titulo, bool porDia)
+        // ---------- página no navegador ----------
+        // A folha das três abas dos Relatórios (pedido do dono, 10/12/2026: "sair como se fosse um PDF"): uma A4 clara
+        // sobre a mesa cinza, com o logo, o tipo, o período e os filtros no topo. O botão de cima abre a impressão, onde
+        // se escolhe "Salvar como PDF"; na impressão só a folha sai. Os gráficos chegam prontos em SVG no 'corpo'
+        // (Configuracoes.Pagina.cs), e o que tem data-dica mostra a dica sob o cursor
+        public static string Pagina(string tipo, string titulo, string filtros, string corpo, IEnumerable<string> notas, string acento)
         {
             var cult = Idioma.Cultura;
             var sb = new StringBuilder();
             sb.Append("<!doctype html><html lang=\"").Append(cult.Name).Append("\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">");
-            sb.Append("<title>").Append(E("Consumo".T())).Append(" · ").Append(E(titulo)).Append("</title><style>").Append(Estilo).Append("</style></head><body><main>");
-            sb.Append("<h1>").Append(E("Consumo".T())).Append(" <span>").Append(E(titulo)).Append("</span></h1>");
-            sb.Append("<p class=\"nota\">").Append(E("Tokens das respostas registradas pelo Claude Code e pelo Codex neste computador. Gerado em {0}.".T(DateTime.Now.ToString("g", cult)))).Append("</p>");
-            if (regs.Count == 0) { sb.Append("<p class=\"vazio\">").Append(E("Nada registrado neste período.".T())).Append("</p></main></body></html>"); return sb.ToString(); }
+            sb.Append("<title>").Append(E(tipo)).Append(" · ").Append(E(titulo)).Append("</title><style>:root{--acento:").Append(acento ?? "#0a7aff").Append("}").Append(Estilo).Append("</style></head><body>");
+            sb.Append("<div class=\"acoes\"><div><span>").Append(E("Na janela de impressão, escolha “Salvar como PDF”.".T())).Append("</span><button type=\"button\" onclick=\"window.print()\">")
+              .Append(E("Imprimir ou salvar em PDF".T())).Append("</button></div></div>");
+            sb.Append("<main class=\"folha\"><header class=\"topo\"><span class=\"marca\">").Append(Logo).Append("Pulso</span><span>")
+              .Append(E("Gerado em {0}".T(DateTime.Now.ToString("g", cult)))).Append("</span></header>");
+            sb.Append("<div class=\"capa\"><p class=\"tipo\">").Append(E(tipo)).Append("</p><h1>").Append(E(titulo)).Append("</h1>");
+            if (filtros != null) sb.Append("<p class=\"filtros\">").Append(E(filtros)).Append("</p>");
+            sb.Append("</div>").Append(corpo).Append("<footer>");
+            foreach (var n in notas) if (n != null) sb.Append("<p>").Append(E(n)).Append("</p>");
+            sb.Append("</footer></main><div id=\"dica\" hidden></div><script>").Append(Script).Append("</script></body></html>");
+            return sb.ToString();
+        }
 
+        public static string NotaDosTokens
+        {
+            get { return "Total = entrada + cache lido + cache gravado + saída (o raciocínio já está na saída). A porcentagem é a fatia dos tokens; US$ é o preço de API equivalente, não uma cobrança.".T(); }
+        }
+
+        // A página do diagnóstico --relatorio (sem a janela, então sem os gráficos): o resumo e as tabelas
+        public static string Html(List<Registro> regs, string titulo, bool porDia)
+        {
+            var corpo = new StringBuilder();
+            if (regs.Count == 0) corpo.Append("<p class=\"legenda\">").Append(E("Nada registrado neste período.".T())).Append("</p>");
+            else
+            {
+                var t = Soma(regs);
+                corpo.Append("<div class=\"cifras\">");
+                Cifra(corpo, "Tokens".T(), Compacto(t.Total));
+                Cifra(corpo, "Respostas".T(), t.Respostas.ToString("N0", Idioma.Cultura));
+                if (t.Custo > 0) Cifra(corpo, "Custo equivalente".T(), Dolares(t.Custo));
+                corpo.Append("</div><section class=\"tabelas\">").Append(Tabelas(regs, porDia)).Append("</section>");
+            }
+            return Pagina("Consumo".T(), titulo, null, corpo.ToString(), new[] { NotaDosTokens }, null);
+        }
+
+        public static void Cifra(StringBuilder sb, string rotulo, string valor)
+        {
+            sb.Append("<div class=\"cifra\"><span class=\"rot\">").Append(E(rotulo)).Append("</span><span class=\"val\">").Append(E(valor)).Append("</span></div>");
+        }
+
+        // Cada tipo de token por provedor, modelo e projeto (e por dia, no diagnóstico): o apêndice da Visão geral
+        public static string Tabelas(List<Registro> regs, bool porDia)
+        {
+            var cult = Idioma.Cultura;
+            var sb = new StringBuilder();
             var provedores = regs.Select(r => r.Provedor).Distinct().ToList();
             if (provedores.Count > 1)
             {
-                sb.Append("<h2>").Append(E("Por provedor".T())).Append("</h2>");
+                sb.Append("<h3>").Append(E("Por provedor".T())).Append("</h3>");
                 Tabela(sb, "Provedor".T(), Agrupar(regs, r => NomeProvedor(r.Provedor)));
             }
-            foreach (var p in provedores)
-            {
-                var doProvedor = regs.Where(r => r.Provedor == p).ToList();
-                sb.Append("<h2>").Append(E(NomeProvedor(p) + " — " + "Por modelo".T())).Append("</h2>");
-                Tabela(sb, "Modelo".T(), Agrupar(doProvedor, r => NomeModelo(r.Modelo)));
-                sb.Append("<h2>").Append(E(NomeProvedor(p) + " — " + "Por projeto".T())).Append("</h2>");
-                Tabela(sb, "Projeto".T(), Agrupar(doProvedor, r => NomeProjeto(r.Projeto)));
-            }
-            if (provedores.Count > 1)
-            {
-                sb.Append("<h2>").Append(E("Por projeto".T())).Append("</h2>");
-                Cruzada(sb, "Projeto".T(), regs, r => NomeProjeto(r.Projeto), provedores, true);
-            }
+            sb.Append("<h3>").Append(E("Por modelo".T())).Append("</h3>");
+            Tabela(sb, "Modelo".T(), Agrupar(regs, r => NomeModelo(r.Modelo)));
+            sb.Append("<h3>").Append(E("Por projeto".T())).Append("</h3>");
+            Tabela(sb, "Projeto".T(), Agrupar(regs, r => NomeProjeto(r.Projeto)));
             if (porDia)
             {
-                sb.Append("<h2>").Append(E("Por dia".T())).Append("</h2>");
+                sb.Append("<h3>").Append(E("Por dia".T())).Append("</h3>");
                 Cruzada(sb, "Dia".T(), regs, r => Data(r).ToString("ddd " + cult.DateTimeFormat.ShortDatePattern, cult), provedores, false);
             }
-            sb.Append("<p class=\"nota\">").Append(E("Total = entrada + cache lido + cache gravado + saída (o raciocínio já está na saída). A porcentagem é a fatia dos tokens; US$ é o preço de API equivalente, não uma cobrança.".T())).Append("</p>");
-            sb.Append("</main></body></html>");
             return sb.ToString();
         }
 
@@ -263,7 +296,7 @@ namespace Pulso
         {
             long total = linhas.Sum(l => l.Value.Total);
             bool custo = linhas.Any(l => l.Value.Custo > 0);
-            sb.Append("<div class=\"rolagem\"><table><thead><tr><th>").Append(E(rotulo)).Append("</th>");
+            sb.Append("<div class=\"tabela\"><table><thead><tr><th>").Append(E(rotulo)).Append("</th>");
             foreach (var t in new[] { "Respostas", "Entrada", "Cache lido", "Cache gravado", "Saída", "Raciocínio", "Total", "% dos tokens" }) sb.Append("<th>").Append(E(t.T())).Append("</th>");
             sb.Append(custo ? "<th>US$</th>" : "").Append("</tr></thead><tbody>");
             foreach (var kv in linhas.OrderByDescending(l => l.Value.Total))
@@ -281,7 +314,7 @@ namespace Pulso
         static void Cruzada(StringBuilder sb, string rotulo, List<Registro> regs, Func<Registro, string> chave, List<string> provedores, bool ordenarPorTotal)
         {
             long totalGeral = Soma(regs).Total;
-            sb.Append("<div class=\"rolagem\"><table><thead><tr><th>").Append(E(rotulo)).Append("</th>");
+            sb.Append("<div class=\"tabela\"><table><thead><tr><th>").Append(E(rotulo)).Append("</th>");
             foreach (var p in provedores) sb.Append("<th>").Append(NomeProvedor(p)).Append("</th>");
             sb.Append("<th>").Append(E("Total".T())).Append("</th><th>").Append(E("% dos tokens".T())).Append("</th></tr></thead><tbody>");
             var grupos = regs.GroupBy(chave, StringComparer.OrdinalIgnoreCase).Select(g => new { Nome = g.Key, Itens = g.ToList(), Total = g.Sum(r => r.L.Total) });
@@ -302,7 +335,7 @@ namespace Pulso
                    "%\"></span><span>" + (f * 100).ToString("0.0", Idioma.Cultura) + "%</span></td>";
         }
 
-        static string E(string s) { return WebUtility.HtmlEncode(s); }
+        public static string E(string s) { return WebUtility.HtmlEncode(s); }
 
         // ---------- aba Gráficos ----------
         // Os números de cada gráfico em formato longo (gráfico; item; série; valor), que a planilha vira tabela dinâmica.
@@ -320,60 +353,136 @@ namespace Pulso
             return sb.ToString();
         }
 
-        // Os gráficos como aparecem na janela (PNG em base64, na largura dada em px) e, embaixo, a tabela de cada um
-        public static string HtmlGraficos(List<object[]> linhas, string titulo, string png, int largura)
+        // ---------- aba API ----------
+        // O esforço como o atalho o anota (low…max) virando o nome que se fala; vazio = o padrão do modelo
+        public static string NomeEsforco(string e)
+        {
+            switch ((e ?? "").ToLowerInvariant())
+            {
+                case "low": return "baixo".T();
+                case "medium": return "médio".T();
+                case "high": return "alto".T();
+                case "xhigh": return "extra alto".T();
+                case "max": return "máximo".T();
+                default: return "padrão do modelo".T();
+            }
+        }
+
+        public static string NomeModeloDaApi(string m) { return NomeModelo(string.IsNullOrEmpty(m) ? "desconhecido" : m); }
+
+        static string Valor(double usd) { return usd.ToString(usd < 1 ? "0.00##" : "N2", Idioma.Cultura); }
+
+        // Uma linha por tarefa do período, na ordem em que foram feitas; o modelo fica com o identificador, como nas outras
+        // planilhas (é o que serve a uma tabela dinâmica)
+        public static string CsvApi(List<TarefaDaApi> tarefas)
+        {
+            var br = new CultureInfo("pt-BR");
+            var sb = new StringBuilder("quando;modelo;esforco;custo_usd;tokens_entrada;tokens_saida;erro\r\n");
+            foreach (var t in tarefas.OrderBy(t => t.Quando))
+                sb.Append(string.Join(";", new[]
+                {
+                    t.Quando.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture), CampoCsv(t.Modelo ?? ""), CampoCsv(t.Esforco ?? ""),
+                    t.Custo.ToString("0.######", br), t.Entrada.ToString(br), t.Saida.ToString(br), t.Erro ? "sim".T() : "não".T(),
+                })).Append("\r\n");
+            return sb.ToString();
+        }
+        // Todas as tarefas do período, das mais recentes para as mais antigas: o apêndice da página da aba API
+        public static string TabelaDeTarefas(List<TarefaDaApi> tarefas)
         {
             var cult = Idioma.Cultura;
-            var sb = new StringBuilder();
-            sb.Append("<!doctype html><html lang=\"").Append(cult.Name).Append("\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">");
-            sb.Append("<title>").Append(E("Gráficos".T())).Append(" · ").Append(E(titulo)).Append("</title><style>").Append(Estilo)
-              .Append(".foto{display:block;max-width:100%;height:auto;border-radius:12px;border:1px solid var(--linha);margin:20px 0 8px}</style></head><body><main>");
-            sb.Append("<h1>").Append(E("Gráficos".T())).Append(" <span>").Append(E(titulo)).Append("</span></h1>");
-            sb.Append("<p class=\"nota\">").Append(E("Tokens das respostas registradas pelo Claude Code e pelo Codex neste computador. Gerado em {0}.".T(DateTime.Now.ToString("g", cult)))).Append("</p>");
-            if (png != null) sb.Append("<img class=\"foto\" style=\"width:").Append(largura).Append("px\" alt=\"").Append(E("Gráficos".T())).Append("\" src=\"data:image/png;base64,").Append(png).Append("\">");
-            foreach (var grafico in linhas.Select(l => (string)l[0]).Distinct())
-            {
-                sb.Append("<h2>").Append(E(grafico)).Append("</h2>");
-                Pivo(sb, linhas.Where(l => (string)l[0] == grafico).ToList());
-            }
-            sb.Append("</main></body></html>");
+            var sb = new StringBuilder("<div class=\"tabela\"><table><thead><tr><th>");
+            sb.Append(E("Quando".T())).Append("</th>");
+            foreach (var t in new[] { "Modelo", "Esforço" }) sb.Append("<th class=\"txt\">").Append(E(t.T())).Append("</th>");
+            foreach (var t in new[] { "Entrada", "Saída" }) sb.Append("<th>").Append(E(t.T())).Append("</th>");
+            sb.Append("<th>US$</th><th>").Append(E("Erro".T())).Append("</th></tr></thead><tbody>");
+            foreach (var t in tarefas.OrderByDescending(t => t.Quando))
+                sb.Append("<tr><td>").Append(E(t.Quando.ToString("g", cult))).Append("</td><td class=\"txt\">").Append(E(NomeModeloDaApi(t.Modelo))).Append("</td><td class=\"txt\">")
+                  .Append(E(NomeEsforco(t.Esforco))).Append("</td>").Append(N(t.Entrada)).Append(N(t.Saida)).Append("<td>").Append(Valor(t.Custo))
+                  .Append("</td><td>").Append(t.Erro ? E("sim".T()) : "–").Append("</td></tr>");
+            sb.Append("</tbody></table></div>");
             return sb.ToString();
         }
 
-        // Itens nas linhas e séries nas colunas, na ordem em que entraram
-        static void Pivo(StringBuilder sb, List<object[]> ls)
-        {
-            var series = ls.Select(l => (string)l[2]).Distinct().ToList();
-            var itens = ls.Select(l => (string)l[1]).Distinct().ToList();
-            var valores = new Dictionary<string, object>();
-            foreach (var l in ls) valores[(string)l[1] + "\u0001" + (string)l[2]] = l[3];
-            sb.Append("<div class=\"rolagem\"><table><thead><tr><th></th>");
-            foreach (var s in series) sb.Append("<th>").Append(E(s.Length == 0 ? "Valor".T() : s)).Append("</th>");
-            sb.Append("</tr></thead><tbody>");
-            foreach (var it in itens)
-            {
-                sb.Append("<tr><td>").Append(E(it)).Append("</td>");
-                foreach (var s in series)
-                {
-                    object v;
-                    valores.TryGetValue(it + "\u0001" + s, out v);
-                    sb.Append("<td>").Append(v == null ? "–" : E(v is long ? ((long)v).ToString("N0", Idioma.Cultura) : v is double ? ((double)v).ToString("N2", Idioma.Cultura) : Convert.ToString(v, Idioma.Cultura))).Append("</td>");
-                }
-                sb.Append("</tr>");
-            }
-            sb.Append("</tbody></table></div>");
-        }
+        // O logo do Pulso (Glifos.Logo) em SVG: disco, trilho, arco de 250° e miolo
+        const string Logo = "<svg width=\"22\" height=\"22\" viewBox=\"0 0 100 100\" aria-hidden=\"true\"><circle cx=\"50\" cy=\"50\" r=\"46\"/>" +
+            "<circle cx=\"50\" cy=\"50\" r=\"33.5\" fill=\"none\" stroke=\"#303030\" stroke-width=\"15\"/>" +
+            "<path d=\"M50 16.5A33.5 33.5 0 1 1 18.52 61.46\" fill=\"none\" stroke=\"#00ff88\" stroke-width=\"15\" stroke-linecap=\"round\"/>" +
+            "<circle cx=\"50\" cy=\"50\" r=\"13\" fill=\"#e8e8ea\"/></svg>";
 
+        // A dica sob o cursor: a primeira linha do data-dica em destaque e o resto embaixo (textContent: o nome de um
+        // projeto ou modelo nunca vira HTML)
+        const string Script =
+            "(function(){var d=document.getElementById('dica');function some(){d.hidden=true}" +
+            "document.addEventListener('pointermove',function(e){var t=e.target.closest?e.target.closest('[data-dica]'):null;if(!t){some();return}" +
+            "var l=t.getAttribute('data-dica').split('\\n');d.textContent='';for(var i=0;i<l.length;i++){var s=document.createElement(i?'span':'strong');s.textContent=l[i];d.appendChild(s)}" +
+            "d.hidden=false;var r=d.getBoundingClientRect(),x=e.clientX+14,y=e.clientY+16;if(x+r.width>innerWidth-8)x=e.clientX-r.width-14;if(y+r.height>innerHeight-8)y=e.clientY-r.height-16;" +
+            "d.style.left=Math.max(8,x)+'px';d.style.top=Math.max(8,y)+'px'});document.addEventListener('pointerleave',some);addEventListener('scroll',some,true)})();";
+
+        // Folha clara de propósito, também com o Windows escuro: é um documento, para ler, imprimir e enviar. Na impressão
+        // saem só a folha e os números abertos; as cores dos gráficos saem como na tela
+        const string Fonte = "'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif";
+        const string Titulos = "'Segoe UI Variable Display','Segoe UI',system-ui,sans-serif";
         const string Estilo =
-            ":root{--fundo:#f7f7f5;--papel:#fff;--texto:#1d1d1f;--fraco:#6e6e73;--linha:#e6e6e3;--barra:#d9e7ff;color-scheme:light dark}" +
-            "@media (prefers-color-scheme:dark){:root{--fundo:#0e0e10;--papel:#17171a;--texto:#ececef;--fraco:#9a9aa2;--linha:#2a2a30;--barra:#23324d}}" +
-            "*{box-sizing:border-box}body{margin:0;background:var(--fundo);color:var(--texto);font:14px/1.5 'Segoe UI',system-ui,sans-serif}" +
-            "main{max-width:1100px;margin:0 auto;padding:32px 16px 48px}h1{font-size:24px;margin:0 0 4px}h1 span{color:var(--fraco);font-weight:400}" +
-            "h2{font-size:16px;margin:28px 0 8px}.nota{color:var(--fraco);font-size:12.5px;max-width:80ch}.vazio{margin-top:24px}" +
-            ".rolagem{overflow-x:auto;background:var(--papel);border:1px solid var(--linha);border-radius:10px}" +
-            "table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{padding:7px 12px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--linha)}" +
-            "th{font-size:12px;font-weight:600;color:var(--fraco)}th:first-child,td:first-child{text-align:left;white-space:normal}tbody tr:last-child td{border-bottom:0}" +
-            ".pct{position:relative;min-width:84px}.barra{position:absolute;right:0;top:6px;bottom:6px;background:var(--barra);border-radius:3px}" +
-            ".pct>span:last-child{position:relative}";
+            ":root{--mesa:#e9eaee;--papel:#fff;--tinta:#1d1d1f;--fraca:#6b6b72;--fio:#e4e4e9;--grade:#eeeef2;--trilho:#efeff2;color-scheme:light}" +
+            "*{box-sizing:border-box}html{-webkit-print-color-adjust:exact;print-color-adjust:exact}" +
+            "body{margin:0;background:var(--mesa);color:var(--tinta);font:13.5px/1.5 " + Fonte + "}" +
+            ".acoes{position:sticky;top:0;z-index:3;background:rgba(233,234,238,.92);backdrop-filter:blur(8px)}" +
+            ".acoes>div{width:210mm;max-width:calc(100% - 24px);margin:0 auto;padding:10px 0;display:flex;align-items:center;justify-content:space-between;gap:16px;color:var(--fraca);font-size:12.5px}" +
+            "button{font:600 13px/1 " + Fonte + ";color:#fff;background:var(--acento);border:0;border-radius:6px;padding:9px 14px;cursor:pointer;white-space:nowrap}" +
+            "button:hover{filter:brightness(1.1)}button:focus-visible,summary:focus-visible{outline:2px solid var(--tinta);outline-offset:2px}" +
+            ".folha{display:block;width:210mm;max-width:calc(100% - 24px);margin:2px auto 40px;background:var(--papel);border-radius:6px;" +
+            "box-shadow:0 1px 2px rgba(0,0,0,.06),0 12px 32px rgba(0,0,0,.08);padding:14mm 16mm 12mm}" +
+            ".topo{display:flex;align-items:center;justify-content:space-between;gap:16px;font-size:12px;color:var(--fraca)}" +
+            ".marca{display:flex;align-items:center;gap:8px;font:600 14px/1 " + Titulos + ";color:var(--tinta)}" +
+            ".capa{margin:30px 0 4px;padding-bottom:18px;border-bottom:2px solid var(--tinta)}" +
+            ".tipo{margin:0 0 6px;font-size:13px;font-weight:600;color:var(--fraca)}" +
+            "h1{margin:0;font:600 30px/1.15 " + Titulos + ";letter-spacing:-.01em}.filtros{margin:8px 0 0;color:var(--fraca)}" +
+            ".bloco{padding:22px 0 20px;border-bottom:1px solid var(--fio);break-inside:avoid}.bloco.longo{break-inside:auto}" +
+            "h2{margin:0;font:600 16px/1.3 " + Titulos + ";break-after:avoid}h3{margin:20px 0 8px;font:600 13.5px/1.3 " + Titulos + "}" +
+            ".ajuda{margin:3px 0 0;color:var(--fraca);font-size:12.5px;max-width:78ch}.legenda{margin:10px 0 0;color:var(--fraca);font-size:12.5px;max-width:80ch}" +
+            ".cifras{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px 24px;margin:16px 0 2px}" +
+            ".cifras+.cifras{margin-top:14px;padding-top:14px;border-top:1px solid var(--grade)}" +
+            ".cifra .rot{display:block;font-size:12px;color:var(--fraca)}.cifra .val{display:block;margin-top:2px;font:600 22px/1.25 " + Titulos + "}" +
+            ".fig-topo{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:6px 20px;margin:14px 0 8px;font-size:12.5px;color:var(--fraca)}" +
+            ".chaves{display:flex;flex-wrap:wrap;gap:4px 16px}.chaves.solta{margin-top:12px}" +
+            ".chave{display:inline-flex;align-items:center;gap:6px;color:var(--fraca);font-size:12.5px}.chave b{font-weight:400;color:var(--tinta)}" +
+            ".sw{display:inline-block;width:10px;height:10px;border-radius:2.5px;flex:none}.tr{display:inline-block;width:16px;height:2px;border-radius:1px;flex:none}" +
+            ".amostra{display:inline-block;width:22px;flex:none}.amostra.grossa{height:6px;border-radius:3px}.amostra.fina{height:3px;border-radius:1.5px;background:#a1a1a6}" +
+            ".escala{display:inline-flex;align-items:center;gap:3px}.escala i{width:11px;height:11px;border-radius:3px}.escala i:first-of-type{margin-left:4px}.escala i:last-of-type{margin-right:4px}" +
+            "svg.fig{display:block;width:100%;height:auto;overflow:visible}" +
+            ".fig text{font:11px " + Fonte + ";fill:var(--fraca)}.fig .hoje{fill:var(--tinta);font-weight:600}" +
+            ".fig .grade{stroke:var(--grade);stroke-width:1}.fig .base{stroke:#d2d2d8;stroke-width:1}" +
+            ".fig .alvo{fill:transparent}.fig .col:hover .alvo,.fig .vaga:hover .alvo{fill:rgba(0,0,0,.035)}" +
+            ".fig .cruz{stroke:#8e8e93;stroke-width:1;opacity:0}.fig .vaga:hover .cruz{opacity:1}.fig .cel:hover{stroke:var(--tinta);stroke-width:1.5}" +
+            ".fig .total{font:600 20px " + Titulos + ";fill:var(--tinta)}" +
+            ".rosca{display:flex;align-items:center;gap:32px;margin-top:16px}.rosca svg{width:150px;flex:none}" +
+            ".rosca ul{list-style:none;margin:0;padding:0;flex:1;min-width:0}" +
+            ".rosca li{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--grade)}.rosca li:last-child{border-bottom:0}" +
+            ".rosca li .nome{flex:1;min-width:0}.rosca li .valor{color:var(--fraca)}" +
+            ".lado{display:flex;justify-content:space-between;align-items:baseline;gap:12px}.lado .nome{display:flex;align-items:center;gap:8px;min-width:0}" +
+            ".valor{font-variant-numeric:tabular-nums;white-space:nowrap}" +
+            ".fatia,.cmp-linha{padding:10px 0;break-inside:avoid}.fatia+.fatia,.cmp-linha+.cmp-linha{border-top:1px solid var(--grade)}.fatia:first-of-type,.cmp-linha:first-child{padding-top:12px}" +
+            ".glifo{width:15px;height:15px;fill:var(--tinta);flex:none}" +
+            ".trilho{height:6px;margin:7px 0 5px;background:var(--trilho);border-radius:3px}" +
+            ".cheio{display:flex;gap:2px;height:100%;min-width:4px;border-radius:3px;overflow:hidden}.cheio i{flex-basis:0;min-width:1px}" +
+            ".detalhe{font-size:12px;color:var(--fraca)}" +
+            ".cmp-linha .valor{color:var(--fraca)}.duas i{display:block}.duas .agora{height:8px;margin-top:8px;border-radius:4px;min-width:4px}" +
+            ".duas .agora.vazia{min-width:0}.duas .antes{height:3px;margin-top:3px;border-radius:1.5px;background:#a1a1a6;min-width:3px}" +
+            "details.dados{margin-top:14px}details summary{cursor:pointer;width:max-content;font-size:12.5px;font-weight:600;color:var(--tinta)}" +
+            "details.apendice{padding:20px 0 4px;border-bottom:1px solid var(--fio)}details.apendice>summary{font:600 16px/1.3 " + Titulos + "}" +
+            ".tabela{overflow-x:auto;margin-top:8px;border:1px solid var(--fio);border-radius:8px}" +
+            "table{border-collapse:collapse;width:100%;font-size:12.5px;font-variant-numeric:tabular-nums}" +
+            "th,td{padding:6px 10px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--grade)}" +
+            "th{font-size:11.5px;font-weight:600;color:var(--fraca);background:#fafafb}th:first-child,td:first-child,.txt{text-align:left}" +
+            "td:first-child{white-space:normal}tbody tr:last-child td{border-bottom:0}" +
+            ".pct{position:relative;min-width:84px}.pct .barra{position:absolute;right:0;top:7px;bottom:7px;background:#e6eefb;border-radius:3px}.pct>span:last-child{position:relative}" +
+            "footer{margin-top:18px;color:var(--fraca);font-size:11.5px}footer p{margin:4px 0;max-width:92ch}" +
+            "#dica{position:fixed;z-index:9;pointer-events:none;background:#fff;color:var(--tinta);border:1px solid var(--fio);border-radius:8px;" +
+            "box-shadow:0 6px 20px rgba(0,0,0,.12);padding:7px 10px;font-size:12px;line-height:1.45;max-width:300px}" +
+            "#dica strong{display:block;font-weight:600}#dica span{display:block;color:var(--fraca)}" +
+            "@page{size:A4;margin:12mm 12mm 14mm}" +
+            "@media print{body{background:#fff}.acoes,#dica{display:none}.folha{width:auto;max-width:none;margin:0;padding:0;border-radius:0;box-shadow:none}" +
+            "details:not([open]){display:none}details.dados>summary{display:none}.tabela{overflow:visible}tr{break-inside:avoid}}" +
+            "@media (max-width:640px){.folha{padding:24px 18px}h1{font-size:24px}.acoes>div>span{display:none}.rosca{flex-direction:column;align-items:stretch}.rosca svg{align-self:center}}";
     }
 }

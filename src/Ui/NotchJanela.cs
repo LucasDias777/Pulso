@@ -443,7 +443,7 @@ namespace Pulso
             }
             var pal = Paleta.Atual;
             var provs = new List<Provedor>();
-            foreach (var id in slots) provs.Add(Ritmo.ComRitmoDiario(Estado.Copia(id)));
+            foreach (var id in slots) provs.Add(Ritmo.ComRitmoDiario(Estado.ParaMostrar(id)));
 
             AvancarAnimacao();
             bool aberto = expansao > 0.001f;
@@ -837,7 +837,7 @@ namespace Pulso
 
             if (p.Janelas.Count == 0)
             {
-                string msg = !p.Presente ? Util.Maiuscula(p.Ausencia.T()) : p.Erro.T() ?? p.Detalhe.T() ?? (p.Id == "codex" ? "Use o Codex uma vez para aparecer o consumo.".T() : "Aguardando a primeira leitura…".T());
+                string msg = !p.Presente ? Util.Maiuscula(p.Ausencia.T()) : p.Erro.T() ?? p.Detalhe.T() ?? (p.Id == "codex" && !p.Aguardando ?"Use o Codex uma vez para aparecer o consumo.".T() : "Aguardando a primeira leitura…".T());
                 y += Paragrafo(med, g, msg, fNota, pal.Tinta3, x, y + 6 * sCartao, w, hNota) + 6 * sCartao;
             }
 

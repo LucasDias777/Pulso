@@ -53,6 +53,12 @@ namespace Pulso
             if (ultimaLeituraSalva.HasValue && ultimaLeituraSalva.Value <= DateTime.UtcNow) ultimaConsulta = ultimaLeituraSalva.Value;
             // A conta pode ter mudado com o Pulso fechado: o que ficou salvo seria da anterior
             ConferirConta();
+            // Sem consulta para já (leitura salva recente ou pausa pedida pelo servidor): o valor salvo é o melhor que há e
+            // a cápsula não espera a primeira volta. Com consulta devida, ela fica em "…" até a resposta (ver Estado.Lido)
+            var agora = DateTime.UtcNow;
+            bool semConsultaJa;
+            lock (this) semConsultaJa = esperaAte > agora || ultimaConsulta + IntervaloAtivo > agora + TimeSpan.FromSeconds(2);
+            if (semConsultaJa) Estado.Lido("claude");
             conferir = new Timer(delegate { ConferirConta(); }, null, Timeout.Infinite, Timeout.Infinite);
             relogio = new Timer(delegate { Tique(); }, null, 1500, 5000);
             try
@@ -155,7 +161,7 @@ namespace Pulso
         void Tique()
         {
             var agora = DateTime.UtcNow;
-            if (agora < esperaAte || agora < adiadaAte) return;
+            if (agora < esperaAte || agora < adiadaAte) { Estado.Lido("claude"); return; }
             bool devida;
             lock (this)
             {
@@ -166,6 +172,7 @@ namespace Pulso
                 devida = agora >= proxima;
             }
             if (devida) Consultar();
+            else Estado.Lido("claude");
         }
 
         void Consultar()
@@ -175,7 +182,7 @@ namespace Pulso
             {
                 try { ConsultarAgora(); }
                 catch (Exception e) { Log.Erro("claude: consulta", e); Nota("Sem resposta do servidor ({0})".T(e.GetType().Name), true); }
-                finally { consultando = 0; }
+                finally { consultando = 0; Estado.Lido("claude"); }
             });
         }
 

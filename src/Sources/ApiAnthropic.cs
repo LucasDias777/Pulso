@@ -60,6 +60,16 @@ namespace Pulso
     // roda, ele deixa ~/.claude-credito/rodando.json e o anel anima como uma sessão trabalhando.
     // A chave, o ciclo e a instalação do atalho ficam em ApiCredito.cs; quem os põe é a janela da chave
     // (Configurações › Contas › API Anthropic). (21/11/2026, pedido do dono; chave pelo Pulso em 09/12/2026)
+    // Uma tarefa do atalho claude-credito, como ficou no uso.csv (hora local, custo em dólar cobrado dos créditos)
+    class TarefaDaApi
+    {
+        public DateTime Quando;
+        public string Modelo, Esforco;
+        public double Custo;
+        public long Entrada, Saida;
+        public bool Erro;
+    }
+
     class ApiAnthropic : FonteExtra
     {
         public ApiAnthropic() : base("anthropic-api") { }
@@ -125,53 +135,42 @@ namespace Pulso
             catch (IOException) { return false; }
         }
 
-        // O crédito mensal de cada plano (página "API credits for Max, Ultra, and Team plans", 11/2026).
-        // Team depende dos assentos: sem valor no config.json, fica nos US$ 100 do Max.
-        public static double CreditoDoPlano(out string plano)
+        // O crédito mensal de API que o plano dá (página "API credits for Max, Ultra, and Team plans", 11/2026): Ultra 200,
+        // Max 100; o Team depende dos assentos e, sem valor no config.json, fica nos 100 do Max. Pro e Free não têm crédito
+        // de API: nulo (pedido do dono, 10/12/2026; antes contavam 100). Plano ainda desconhecido (o Claude sem leitura): 100
+        public static double? CreditoDoPlano(out string plano)
         {
             lock (Estado.Trava) plano = Estado.Pegar("claude").Plano;
             string p = (plano ?? "").ToLowerInvariant();
-            return p.Contains("ultra") ? 200 : 100;
+            if (p.Contains("ultra")) return 200;
+            if (p == "pro" || p == "free") return null;
+            return 100;
         }
 
         protected override Leitura Consultar()
         {
+            // O plano para o atalho claude-credito, no arquivo do ciclo (CicloDaApi.PublicarPlano)
+            try { CicloDaApi.PublicarPlano(); } catch (Exception e) { Log.Erro("publicar o plano para o atalho claude-credito", e); }
             string plano;
-            double credito = CreditoDoPlano(out plano);
+            double? doPlano = CreditoDoPlano(out plano);
             double? creditoInformado;
             int dia;
             CicloDaApi.Ler(out creditoInformado, out dia);
-            if (creditoInformado.HasValue) credito = creditoInformado.Value;
+            // Sem crédito do plano e sem valor informado não há de quanto medir: o anel diz o que falta
+            if (!creditoInformado.HasValue && !doPlano.HasValue)
+                throw new SemLeitura("O plano {0} não tem crédito de API: informe o crédito na janela da chave".T(plano), TimeSpan.FromMinutes(1));
+            double credito = creditoInformado.HasValue ? creditoInformado.Value : doPlano.Value;
 
-            // O ciclo vai do dia da renovação deste mês (ou do anterior) até o mesmo dia do mês seguinte.
-            DateTime agora = DateTime.Now;
-            DateTime inicio = new DateTime(agora.Year, agora.Month, dia);
-            if (agora < inicio) inicio = inicio.AddMonths(-1);
-            DateTime fim = inicio.AddMonths(1);
+            DateTime inicio, fim;
+            CicloDaApi.Periodo(dia, DateTime.Now, out inicio, out fim);
 
             double gasto = 0;
             int tarefas = 0;
-            if (File.Exists(Registro))
+            foreach (var t in Tarefas())
             {
-                string[] linhas = Caminhos.LerCompartilhado(Registro).Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-                if (linhas.Length > 0)
-                {
-                    string[] cabecalho = Campos(linhas[0].TrimStart('﻿'));
-                    int iQuando = Array.IndexOf(cabecalho, "quando"), iCusto = Array.IndexOf(cabecalho, "custo_usd");
-                    if (iQuando < 0 || iCusto < 0) throw new SemLeitura("Registro do claude-credito sem as colunas esperadas");
-                    for (int i = 1; i < linhas.Length; i++)
-                    {
-                        string[] f = Campos(linhas[i]);
-                        if (f.Length <= Math.Max(iQuando, iCusto)) continue;
-                        DateTime quando;
-                        double custo;
-                        if (!DateTime.TryParseExact(f[iQuando], "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out quando)) continue;
-                        if (!double.TryParse(f[iCusto], NumberStyles.Float, CultureInfo.InvariantCulture, out custo)) continue;
-                        if (quando < inicio || quando >= fim) continue;
-                        gasto += custo;
-                        tarefas++;
-                    }
-                }
+                if (t.Quando < inicio || t.Quando >= fim) continue;
+                gasto += t.Custo;
+                tarefas++;
             }
 
             var l = new Leitura();
@@ -182,6 +181,41 @@ namespace Pulso
             // O custo da tarefa entra no registro só quando ela termina.
             if (TarefaEmCurso()) l.Detalhe += " · " + "tarefa em andamento".T();
             return l;
+        }
+
+        // Todas as tarefas do registro do atalho (~/.claude-credito/uso.csv), na ordem em que foram feitas; vazia sem o
+        // arquivo. Usada pelo anel (o gasto do ciclo) e pela aba Relatórios › API
+        public static List<TarefaDaApi> Tarefas()
+        {
+            var r = new List<TarefaDaApi>();
+            if (!File.Exists(Registro)) return r;
+            string[] linhas = Caminhos.LerCompartilhado(Registro).Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            if (linhas.Length == 0) return r;
+            string[] cab = Campos(linhas[0].TrimStart('﻿'));
+            int iQuando = Array.IndexOf(cab, "quando"), iCusto = Array.IndexOf(cab, "custo_usd");
+            if (iQuando < 0 || iCusto < 0) throw new SemLeitura("Registro do claude-credito sem as colunas esperadas");
+            int iModelo = Array.IndexOf(cab, "modelo"), iEsforco = Array.IndexOf(cab, "esforco"), iIda = Array.IndexOf(cab, "tokens_ida"),
+                iVolta = Array.IndexOf(cab, "tokens_volta"), iErro = Array.IndexOf(cab, "erro");
+            Func<string[], int, string> campo = (f, i) => i >= 0 && i < f.Length ? f[i] : "";
+            for (int i = 1; i < linhas.Length; i++)
+            {
+                string[] f = Campos(linhas[i]);
+                if (f.Length <= Math.Max(iQuando, iCusto)) continue;
+                DateTime quando;
+                double custo;
+                if (!DateTime.TryParseExact(f[iQuando], "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out quando)) continue;
+                if (!double.TryParse(f[iCusto], NumberStyles.Float, CultureInfo.InvariantCulture, out custo)) continue;
+                long ida, volta;
+                long.TryParse(campo(f, iIda), NumberStyles.Integer, CultureInfo.InvariantCulture, out ida);
+                long.TryParse(campo(f, iVolta), NumberStyles.Integer, CultureInfo.InvariantCulture, out volta);
+                r.Add(new TarefaDaApi
+                {
+                    Quando = quando, Custo = custo, Entrada = ida, Saida = volta,
+                    Modelo = campo(f, iModelo), Esforco = campo(f, iEsforco),
+                    Erro = string.Equals(campo(f, iErro), "True", StringComparison.OrdinalIgnoreCase),
+                });
+            }
+            return r;
         }
 
         // CSV do Export-Csv do PowerShell: campos entre aspas, sem vírgula dentro de nenhum.

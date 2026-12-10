@@ -29,7 +29,9 @@ namespace Pulso
             http.DefaultRequestHeaders.UserAgent.ParseAdd("Pulso/1.0 (Windows)");
             sessoes.LimiteAtingido += delegate { urgente = true; ultimaConsulta = DateTime.MinValue; Tique(); };
             sessoes.Iniciar();
-            relogio = new Timer(delegate { Tique(); }, null, 3000, 3000);
+            // A primeira volta sai logo (era em 3 s): zera as janelas que renovaram com o Pulso fechado e pede o servidor
+            // se o dado das sessões é velho. Até ela terminar, o anel fica em "…" (ver Estado.Lido)
+            relogio = new Timer(delegate { Tique(); }, null, 300, 3000);
         }
 
         public void Atualizar() { ultimaConsulta = DateTime.MinValue; esperaAte = DateTime.MinValue; Tique(); }
@@ -38,13 +40,14 @@ namespace Pulso
         {
             Virada();
             var agora = DateTime.UtcNow;
-            if (agora < esperaAte) return;
+            // Em cada saída sem consulta, o que está na tela já é o melhor que há: Estado.Lido libera a cápsula
+            if (agora < esperaAte) { Estado.Lido("codex"); return; }
             DateTime? confirmado;
             lock (Estado.Trava) confirmado = Estado.Codex.Confirmado;
             // Dado da sessão com menos de 5 min é melhor que o do servidor; só consulta quando ficou velho
-            if (!urgente && confirmado.HasValue && (agora - confirmado.Value).TotalMinutes < 5) return;
-            if (!urgente && (agora - ultimaConsulta).TotalMinutes < 5) return;
-            if (!File.Exists(Caminhos.CodexAuth)) return;
+            if (!urgente && confirmado.HasValue && (agora - confirmado.Value).TotalMinutes < 5) { Estado.Lido("codex"); return; }
+            if (!urgente && (agora - ultimaConsulta).TotalMinutes < 5) { Estado.Lido("codex"); return; }
+            if (!File.Exists(Caminhos.CodexAuth)) { Estado.Lido("codex"); return; }
             if (Interlocked.Exchange(ref consultando, 1) == 1) return;
             ultimaConsulta = agora;
             bool eraUrgente = urgente;
@@ -58,7 +61,7 @@ namespace Pulso
                     esperaAte = DateTime.UtcNow.AddMinutes(Math.Min(30, 5 * falhas));
                     Log.Info("codex: servidor indisponível (" + Raiz(e).Message + "); seguindo pelas sessões");
                 }
-                finally { consultando = 0; }
+                finally { consultando = 0; Estado.Lido("codex"); }
             });
         }
 

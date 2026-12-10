@@ -159,6 +159,7 @@ namespace Pulso
             }
             Recalcular();
             EstadoSalvo.Gravar();
+            Estado.Lido("claude");   // leitura exata desta sessão (servidor ou barra de status)
         }
 
         // O servidor dá % inteiro e corta a fração: com 0,7% de uso ele ainda diz 0%. Recomeçar do inteiro jogava fora o

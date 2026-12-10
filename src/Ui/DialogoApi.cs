@@ -44,6 +44,7 @@ namespace Pulso
         readonly TableLayoutPanel grade;
         readonly bool tinha, tinhaAntiga, mantida;
         bool ocupado;
+        readonly Esmaecer esmaecer;
 
         public DialogoApi() : this(Tema.Padrao(true)) { }
 
@@ -79,7 +80,6 @@ namespace Pulso
             // depois dele a cada ajuste de tamanho, alargando a janela sem parar
             Padding = new Padding(0, 0, 0, E(22));
             DoubleBuffered = true;
-            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
             int largura = E(440);
             var semi = new Font("Segoe UI Semibold", 9.75f);
@@ -95,12 +95,14 @@ namespace Pulso
             // O ✕ é o mesmo das Configurações: encostado no canto da janela, reto, vermelho com o X branco sob o cursor.
             // Fica direto na janela, fora da grade, e o OnResize o mantém no canto
             fechar = new BotaoPlano { Size = new Size(E(46), E(34)), Atras = t.Fundo, Normal = t.Fundo, Sobre = Paleta.Hex("#c42b1c"), Tinta = t.Texto2, TintaSobre = Color.White, Raio = 0, Xis = true, Zoom = k, TabStop = false, Margin = new Padding(0) };
+            fechar.LinhaDaJanela = linha;
+            fechar.ContornoDaJanela = () => cantoAMao ? Contorno() : null;
             Controls.Add(fechar);
             Controls.Add(titulo);
             MouseDown += Arrastar;
             titulo.MouseDown += Arrastar;
 
-            grade.Controls.Add(texto("Com a chave, o Pulso instala o atalho claude-credito, que roda tarefas do Claude Code pagas pelos créditos da API, e mostra o gasto num anel.".T(), t.Texto2));
+            grade.Controls.Add(texto("Com a chave, o Pulso instala o atalho claude-credito e mostra o gasto num anel.".T(), t.Texto2));
 
             // O aviso de onde a chave fica vem antes do campo, num cartão à parte: é o que a pessoa precisa saber antes
             // de colar um segredo num programa
@@ -109,43 +111,46 @@ namespace Pulso
             var linhas = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, Location = new Point(E(18), E(12)), BackColor = t.Cartao, Margin = new Padding(0) };
             linhas.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, dentro));
             linhas.Controls.Add(new Label { Text = "A chave fica só neste computador".T(), AutoSize = true, MaximumSize = new Size(dentro, 0), Font = semi, ForeColor = t.Texto, BackColor = t.Cartao, Margin = new Padding(0, 0, 0, E(4)) });
-            foreach (string s in new[]
-            {
-                "• Guardada cifrada pelo Windows, para o seu usuário: não abre em outra conta nem em outro computador.".T(),
-                "• Não aparece na tela, no log nem nos arquivos do Pulso, e não vai para o GitHub.".T(),
-                "• Só é enviada à Anthropic: agora, para conferir, e quando o atalho roda uma tarefa sua.".T(),
-            })
-                linhas.Controls.Add(new Label { Text = s, AutoSize = true, MaximumSize = new Size(dentro, 0), ForeColor = Mistura(t.Texto, t.Cartao, 0.82), BackColor = t.Cartao, Margin = new Padding(0, E(3), 0, 0) });
+            linhas.Controls.Add(new Label { Text = "Cifrada pelo Windows, para o seu usuário. Só é enviada à Anthropic.".T(), AutoSize = true, MaximumSize = new Size(dentro, 0), ForeColor = Mistura(t.Texto, t.Cartao, 0.82), BackColor = t.Cartao, Margin = new Padding(0) });
             quadro.Controls.Add(linhas);
             grade.Controls.Add(quadro);
 
-            // A chave: campo, o que pôr nele, o resultado da conferência (ou o erro) logo embaixo, e o atalho para o Console
-            grade.Controls.Add(rotulo("Chave".T()));
+            // A chave: o nome com o link para o Console à direita, o campo e, embaixo, a situação da chave guardada (quando
+            // há uma) e o resultado da conferência ou o erro. Texto enxuto a pedido do dono (10/12/2026), como no desenho do artigo
+            var cabecaChave = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, Margin = new Padding(0), BackColor = t.Fundo };
+            cabecaChave.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, largura / 2));
+            cabecaChave.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, largura - largura / 2));
+            cabecaChave.Controls.Add(rotulo("Chave".T()), 0, 0);
+            var link = new LinkLabel { Text = "Abrir o Console".T(), AutoSize = true, Anchor = AnchorStyles.Top | AnchorStyles.Right, Margin = new Padding(0, E(16), 0, E(6)), BackColor = t.Fundo, LinkColor = t.Destaque, ActiveLinkColor = t.Texto, VisitedLinkColor = t.Destaque, LinkBehavior = LinkBehavior.HoverUnderline };
+            link.LinkClicked += delegate { try { Process.Start("https://platform.claude.com/settings/keys"); } catch (Exception e) { Log.Erro("abrir o Console da Anthropic", e); } };
+            cabecaChave.Controls.Add(link, 1, 0);
+            grade.Controls.Add(cabecaChave);
             campoChave = NovoCampo(largura, E(36), E);
             chave = campoChave.Caixa;
             chave.UseSystemPasswordChar = true;
             chave.MaxLength = 400;
             grade.Controls.Add(campoChave);
-            var dicaChave = texto(tinha ? "Já há uma chave guardada. Deixe em branco para mantê-la, ou cole outra para trocar.".T()
+            string situacao = tinha ? "Já há uma chave guardada. Deixe em branco para mantê-la, ou cole outra para trocar.".T()
                 : mantida ? "A chave está no arquivo de texto ~/.secrets/anthropic.key, por escolha sua. Deixe em branco para mantê-la ali, ou cole outra para guardar no cofre do Windows.".T()
                 : tinhaAntiga ? "Há uma chave no arquivo de texto antigo (~/.secrets/anthropic.key). Deixe em branco para movê-la para o cofre e apagar o arquivo, ou cole outra.".T()
-                : "Cole a chave criada no Console da Anthropic.".T(), t.Texto2);
-            dicaChave.Margin = new Padding(0, E(6), 0, 0);
-            grade.Controls.Add(dicaChave);
+                : null;
+            if (situacao != null)
+            {
+                var dicaChave = texto(situacao, t.Texto2);
+                dicaChave.Margin = new Padding(0, E(6), 0, 0);
+                grade.Controls.Add(dicaChave);
+            }
             avisoChave = texto("", corErro);
             avisoChave.Margin = new Padding(0, E(6), 0, 0);
             avisoChave.Visible = false;
             grade.Controls.Add(avisoChave);
-            var link = new LinkLabel { Text = "Abrir as chaves no Console da Anthropic".T(), AutoSize = true, Margin = new Padding(0, E(6), 0, 0), BackColor = t.Fundo, LinkColor = t.Destaque, ActiveLinkColor = t.Texto, VisitedLinkColor = t.Destaque, LinkBehavior = LinkBehavior.HoverUnderline };
-            link.LinkClicked += delegate { try { Process.Start("https://platform.claude.com/settings/keys"); } catch (Exception e) { Log.Erro("abrir o Console da Anthropic", e); } };
-            grade.Controls.Add(link);
 
             // O ciclo: crédito e dia lado a lado, com a explicação e o erro deles embaixo
             int esquerda = E(250);
             var ciclo = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, Margin = new Padding(0), BackColor = t.Fundo };
             ciclo.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, esquerda));
             ciclo.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, largura - esquerda));
-            var rotCredito = rotulo("Crédito por mês, em dólares".T());
+            var rotCredito = rotulo("Crédito por mês".T());
             var rotDia = rotulo("Dia em que renova".T());
             rotCredito.MaximumSize = new Size(esquerda - E(12), 0);
             rotDia.MaximumSize = new Size(largura - esquerda, 0);
@@ -168,7 +173,14 @@ namespace Pulso
             ciclo.Controls.Add(campoCredito, 0, 1);
             ciclo.Controls.Add(campoDia, 1, 1);
             grade.Controls.Add(ciclo);
-            var dicaCiclo = texto("Em branco, o crédito é o do seu plano do Claude (Max 100, Ultra 200). O dia vai de 1 a 28.".T(), t.Texto2);
+            // Com o plano do Claude conhecido, diz o valor que vale com o campo em branco (o mesmo que o atalho vai contar)
+            string planoDoClaude;
+            double? creditoDoPlano = ApiAnthropic.CreditoDoPlano(out planoDoClaude);
+            var dicaCiclo = texto(planoDoClaude == null
+                ? "Em branco, vale o crédito do seu plano do Claude (Max US$ 100, Ultra US$ 200).".T()
+                : creditoDoPlano.HasValue
+                ? "Em branco, vale o crédito do seu plano: US$ {0} (plano {1}).".T(creditoDoPlano.Value.ToString("0.##", Idioma.Cultura), planoDoClaude)
+                : "O plano {0} não tem crédito de API: informe o crédito que você tem no Console.".T(planoDoClaude), t.Texto2);
             dicaCiclo.Margin = new Padding(0, E(6), 0, 0);
             grade.Controls.Add(dicaCiclo);
             avisoCiclo = texto("", corErro);
@@ -198,6 +210,7 @@ namespace Pulso
             chave.TextChanged += delegate { if (!ocupado) DizerChave(null, false); };
             credito.TextChanged += delegate { DizerCiclo(null); };
             dia.TextChanged += delegate { DizerCiclo(null); };
+            esmaecer = new Esmaecer(this);   // abre e fecha suave (ver Esmaecer)
             AcceptButton = salvar;
             CancelButton = cancelar;
             ActiveControl = chave;
@@ -374,6 +387,10 @@ namespace Pulso
             public Color? TintaSobre;   // cor do texto com o cursor em cima (o X branco sobre o vermelho)
             public bool Xis;            // desenha um X de fechar no lugar do texto, com o traço das Configurações
             public float Zoom = 1;
+            // O ✕ do canto, quando o canto arredondado da janela é recortado por nós (Windows 10): a curva e a linha
+            // da janela passam por dentro do botão, que as desenha. Devolve o contorno nos pontos da janela, ou nulo
+            public Func<GraphicsPath> ContornoDaJanela;
+            public Color LinhaDaJanela;
             bool dentro, apertado;
             public BotaoPlano() { SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true); FlatStyle = FlatStyle.Flat; FlatAppearance.BorderSize = 0; }
             protected override void OnMouseEnter(EventArgs e) { dentro = true; Invalidate(); base.OnMouseEnter(e); }
@@ -388,7 +405,20 @@ namespace Pulso
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 Color f = !Enabled ? Mistura(Normal, Atras, 0.45) : apertado ? Mistura(Tinta, Sobre, 0.12) : dentro ? Sobre : Normal;
                 Color tinta = !Enabled ? Mistura(Tinta, f, 0.45) : (dentro || apertado) && TintaSobre.HasValue ? TintaSobre.Value : Tinta;
-                if (Raio <= 0) g.Clear(f);   // reto: preenche tudo, sem o meio pixel de folga do canto arredondado
+                var contorno = ContornoDaJanela != null ? ContornoDaJanela() : null;
+                if (contorno != null)
+                    using (contorno)
+                    {
+                        // Desenha nos pontos da janela: a cor só até a curva, e o trecho da linha por cima. O retângulo
+                        // passa um ponto de cada lado para a beirada do botão não sair suavizada
+                        g.TranslateTransform(-Left, -Top);
+                        g.SetClip(contorno);
+                        using (var b = new SolidBrush(f)) g.FillRectangle(b, Rectangle.Inflate(Bounds, 1, 1));
+                        g.ResetClip();
+                        using (var pen = new Pen(LinhaDaJanela)) g.DrawPath(pen, contorno);
+                        g.ResetTransform();
+                    }
+                else if (Raio <= 0) g.Clear(f);   // reto: preenche tudo, sem o meio pixel de folga do canto arredondado
                 else
                 {
                     var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
@@ -423,24 +453,39 @@ namespace Pulso
             }
         }
 
-        [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int atributo, ref int valor, int tamanho);
         [DllImport("user32.dll")] static extern bool ReleaseCapture();
         [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+
+        bool cantoAMao;   // Windows 10: o canto arredondado da janela é recortado aqui (ver Nativo.CantoAMao)
 
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            // Canto arredondado no Windows 11; no 10 o atributo não existe e a janela fica reta, com a linha em volta
-            try { int redondo = 2; DwmSetWindowAttribute(Handle, 33, ref redondo, 4); } catch { }
+            cantoAMao = Nativo.CantoAMao(Handle);
+            RecortarCanto();
         }
+
+        int RaioDaJanela { get { return (int)Math.Round(Nativo.RaioDoCanto * DeviceDpi / 96f); } }
+
+        void RecortarCanto() { if (cantoAMao && IsHandleCreated) Nativo.RecortarCanto(Handle, Size, RaioDaJanela); }
+
+        // A linha em volta da janela quando o canto é nosso. O recorte é duro (pixel dentro ou fora) e o traço é suave:
+        // com meio ponto a mais de raio a curva passa por dentro dos pixels da beirada do recorte, e a suavização cai
+        // para o lado de dentro. Com o mesmo raio, metade do traço caía fora do recorte e a linha sumia na curva
+        GraphicsPath Contorno() { return Redondo(new RectangleF(0, 0, ClientSize.Width - 1, ClientSize.Height - 1), RaioDaJanela + 0.5f); }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
-            using (var pen = new Pen(linha)) e.Graphics.DrawRectangle(pen, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
+            using (var pen = new Pen(linha))
+            {
+                if (!cantoAMao) { e.Graphics.DrawRectangle(pen, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1); return; }
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                using (var p = Contorno()) e.Graphics.DrawPath(pen, p);
+            }
         }
 
-        protected override void OnResize(EventArgs e) { base.OnResize(e); Invalidate(); }
+        protected override void OnResize(EventArgs e) { base.OnResize(e); RecortarCanto(); Invalidate(); }
 
         protected override void OnLayout(LayoutEventArgs e)
         {
@@ -497,32 +542,32 @@ namespace Pulso
             return true;
         }
 
-        // As setas do campo do dia: um a mais ou a menos, preso entre 1 e 28. Com o campo vazio ou com letra, a seta
-        // de cima começa do 1 e a de baixo do 28
+        // As setas do campo do dia: um a mais ou a menos, preso entre 1 e 31 (no mês sem esse dia, o ciclo usa o último;
+        // ver CicloDaApi.Periodo). Com o campo vazio ou com letra, a seta de cima começa do 1 e a de baixo do 31
         void MudarDia(int passo)
         {
             if (ocupado) return;
             int v;
-            if (int.TryParse(dia.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out v)) v = Math.Max(1, Math.Min(28, v + passo));
-            else v = passo > 0 ? 1 : 28;
+            if (int.TryParse(dia.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out v)) v = Math.Max(1, Math.Min(31, v + passo));
+            else v = passo > 0 ? 1 : 31;
             dia.Text = v.ToString(CultureInfo.InvariantCulture);
             dia.SelectionStart = dia.Text.Length;
         }
 
         bool LerDia(out int valor)
         {
-            return int.TryParse(dia.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out valor) && valor >= 1 && valor <= 28;
+            return int.TryParse(dia.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out valor) && valor >= 1 && valor <= 31;
         }
 
         void Salvar()
         {
-            if (ocupado) return;
+            if (ocupado || esmaecer.Fechando) return;
             DizerChave(null, false);
             DizerCiclo(null);
             double? valor;
             if (!LerCredito(out valor)) { DizerCiclo("O crédito precisa ser um número maior que zero, ou ficar em branco.".T()); campoCredito.ComErro = true; credito.Focus(); return; }
             int diaEscolhido;
-            if (!LerDia(out diaEscolhido)) { DizerCiclo("O dia em que o crédito renova vai de 1 a 28.".T()); campoDia.ComErro = true; dia.Focus(); return; }
+            if (!LerDia(out diaEscolhido)) { DizerCiclo("O dia em que o crédito renova vai de 1 a 31.".T()); campoDia.ComErro = true; dia.Focus(); return; }
 
             string nova = chave.Text.Trim();
             bool daAntiga = false;
@@ -598,7 +643,7 @@ namespace Pulso
 
         void Remover()
         {
-            if (ocupado) return;
+            if (ocupado || esmaecer.Fechando) return;
             var resp = MessageBox.Show(this, "Remover a chave deste computador? O atalho claude-credito para de funcionar até você pôr outra. O registro do que já foi gasto continua.".T(), "Pulso", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
             if (resp != DialogResult.Yes) return;
             try { CofreDaApi.Apagar(); }
@@ -617,7 +662,14 @@ namespace Pulso
         {
             // Conferindo a chave: a resposta chegaria numa janela fechada
             if (ocupado) { e.Cancel = true; return; }
-            base.OnFormClosing(e);
+            base.OnFormClosing(e);   // aqui o Esmaecer segura o fechamento até a janela sumir
+        }
+
+        protected override void OnLoad(EventArgs e)
+        {
+            // O ícone já carregado das Configurações: extrair do exe a cada abertura custava uns 80 ms antes de a janela aparecer
+            if (Owner != null && Owner.Icon != null) Icon = Owner.Icon;
+            base.OnLoad(e);
         }
 
         void Na(Action a)

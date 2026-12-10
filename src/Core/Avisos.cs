@@ -195,14 +195,18 @@ namespace Pulso
             return a + " · " + b;
         }
 
-        // Pré-visualização (botão nas Configurações)
+        // Pré-visualização (botão nas Configurações): com o primeiro provedor ligado e a janela principal dele. Era sempre o
+        // Codex, e quem tinha o Codex desligado via "Codex renovado" de um provedor que não usa (relato do dono, 10/12/2026)
         public static Aviso Exemplo()
         {
+            string id = Config.Atual.Provedores.FirstOrDefault() ?? "claude";
+            var p = Estado.Copia(id);
+            var j = p.Principal;
             return new Aviso
             {
-                Provedor = "codex", Titulo = "{0} renovado".T("Codex"), Subtitulo = "{0} renovada".T("Sessão (5h)".T()),
-                Status = "Cota disponível · {0}%".T(0), Proxima = "renova às {0}".T(DateTime.Now.AddHours(5).ToString("HH:mm")), Som = Som.Renovacao,
-                Previa = true,
+                Provedor = id, Titulo = "{0} renovado".T(p.Nome), Subtitulo = "{0} renovada".T(j != null && j.Rotulo != null ? j.Rotulo.T() : "Sessão (5h)".T()),
+                Status = "Cota disponível · {0}%".T(0), Proxima = Texto.Renova(DateTime.UtcNow.AddMinutes(j != null && j.Minutos > 0 ? j.Minutos : 300)),
+                Som = Som.Renovacao, Previa = true,
             };
         }
     }
