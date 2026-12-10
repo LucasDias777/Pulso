@@ -59,6 +59,7 @@
 
 - [O que o Pulso faz](#o-que-o-pulso-faz)
 - [Provedores suportados](#provedores-suportados)
+  - [Créditos de API da Anthropic](#créditos-de-api-da-anthropic)
 - [Como a leitura funciona](#como-a-leitura-funciona)
   - [Com que frequência cada leitura acontece](#com-que-frequência-cada-leitura-acontece)
 - [Tecnologias](#tecnologias)
@@ -80,8 +81,8 @@
 | **Cartão ao passar o cursor** | Cada limite com barra, percentual usado, horário de renovação, folga ou excesso em relação ao ritmo, velocidade e projeção de esgotar antes de renovar |
 | **Projetos e sessões** | Quanto da sessão de 5 horas veio de cada pasta de projeto e quais sessões estão trabalhando ou esperando você; clicar numa sessão traz a janela dela para a frente |
 | **Indicador de atividade** | Dentro do anel: arco girando enquanto o agente trabalha, círculo pulsando quando ele para e espera a sua resposta |
-| **Relatórios de consumo** | Tokens e custo equivalente do dia, da semana ou do mês, com a fatia de cada provedor, modelo e projeto e um gráfico por dia (no relatório de um dia, por hora). O histórico fica guardado por 13 meses, mesmo depois de o Claude Code apagar as sessões antigas, e sai em CSV ou HTML |
-| **Avisos** | Cartão ao lado do anel, com som, quando um limite renova, chega a 80%, 95% e 100%, quando o ritmo vai esgotar a sessão antes de renovar e quando uma sessão termina ou espera você |
+| **Relatórios de consumo** | Tokens e custo equivalente do dia, da semana ou do mês, por provedor, modelo e projeto, em três abas: Visão geral, Gráficos e API (o gasto dos créditos de API, tarefa por tarefa). O histórico fica guardado por 13 meses, mesmo depois de o Claude Code apagar as sessões antigas, e sai em planilha CSV ou numa página A4 pronta para imprimir ou salvar em PDF |
+| **Avisos** | Cartão ao lado do anel, com som, quando um limite renova, chega a 80%, 95% e 100%, quando o ritmo vai esgotar a sessão antes de renovar, quando uma sessão termina ou espera você e quando sai versão nova do Pulso |
 | **Limites de uso** | O Claude Code e o Codex param sozinhos quando a sessão de 5 horas ou a semana chega no % que você escolher, em todas as pastas ou só nas que você indicar, e recusam pedidos novos ali até renovar. A parada acontece entre um passo e outro, sem cortar uma ferramenta no meio, e um cartão avisa quando dá para retomar |
 | **Exibição** | Sempre aberta, recolhida numa cápsula pequena que abre ao passar o cursor, ou oculta, só com o ícone da bandeja. Em qualquer borda e monitor, e some sozinha em tela cheia |
 | **Atalho global** | `Win + Y` mostra e oculta a cápsula de qualquer lugar; dá para gravar outra combinação |
@@ -120,9 +121,9 @@ Os planos Max e Ultra dão um crédito mensal de API, que o Claude Code interati
 4. Grava o dia em que o crédito renova e, se você informar, o valor. Sem valor, vale o do plano (Max US$ 100, Ultra US$ 200).
 5. Liga o anel da API, que anima enquanto uma tarefa roda.
 
-O atalho roda o Claude Code sem interação, pagando pela chave: `claude-credito "revise este arquivo" -Custo`. Ele só lê arquivos, a não ser com `-PodeEditar`, e para sozinho ao passar do teto (`-Teto`, US$ 5 por padrão). As tarefas dele ficam fora da conta da assinatura no anel do Claude e nos Relatórios. Na mesma janela você troca a chave quando ela for revogada, ou a remove.
+O atalho roda o Claude Code sem interação, pagando pela chave: `claude-credito "revise este arquivo" -Custo`. Ele só lê arquivos, a não ser com `-PodeEditar`; `-Web` libera pesquisar na web só naquela tarefa; e ele para sozinho ao passar do teto (`-Teto`, US$ 5 por padrão). As tarefas dele ficam fora da conta da assinatura no anel do Claude e aparecem na aba **API** dos Relatórios. Na mesma janela você troca a chave, a remove ou muda o valor e o dia do crédito.
 
-Quem já usava o atalho com a chave num arquivo de texto (`~/.secrets/anthropic.key`) vê o botão **Proteger a chave…**, que a move para o cofre e apaga o arquivo. Para deixar a chave onde está e o Pulso parar de oferecer a mudança, feche o Pulso e ponha `"chaveDaApiNoArquivo": true` no `%APPDATA%\Pulso\config.json`: a conta passa a contar como configurada e o atalho que você já usa não é trocado.
+Quem já usava o atalho com a chave num arquivo de texto (`~/.secrets/anthropic.key`) vê o botão **Proteger a chave…**, que a move para o cofre e apaga o arquivo. Para deixar a chave onde está, feche o Pulso e ponha `"chaveDaApiNoArquivo": true` no `%APPDATA%\Pulso\config.json`: a conta fica como configurada e o atalho que você já usa não é trocado.
 
 ## Como a leitura funciona
 
@@ -134,6 +135,7 @@ flowchart LR
             Transcritos["~/.claude/projects<br/>tokens de cada resposta do Claude"]
             Sessoes["~/.claude/sessions<br/>sessões trabalhando ou esperando"]
             Credenciais["Logins já salvos pelas ferramentas<br/>lidos na hora, nunca gravados"]
+            Credito["~/.claude-credito<br/>custo de cada tarefa paga pela chave da API"]
         end
         Pulso["Pulso.exe<br/>cápsula, bandeja e avisos"]
         Dados["%APPDATA%/Pulso<br/>config, estado, índice de custo,<br/>livro de consumo e log"]
@@ -149,13 +151,14 @@ flowchart LR
     Transcritos -->|estimativa ao vivo| Pulso
     Sessoes -->|atividade| Pulso
     Credenciais --> Pulso
+    Credito -->|a cada minuto| Pulso
     Pulso -->|a cada 5 a 15 min| Anthropic
     Pulso -->|só com o Codex parado| OpenAI
     Pulso -->|a cada 5 min, se ativado| Outros
     Pulso <--> Dados
 ```
 
-**O livro de consumo.** A mesma leitura das sessões do Claude Code e do Codex alimenta um livro com os tokens de cada dia por modelo e projeto (entrada, cache lido e gravado, saída e raciocínio) e, no Claude, o custo equivalente de API; desde a versão 1.4, também o total de cada hora, para o gráfico do dia. Ele fica em `%APPDATA%\Pulso\consumo`, um arquivo por provedor e mês, por 13 meses; cada resposta entra uma vez só, mesmo fechando e reabrindo o Pulso. Na primeira abertura ele recupera o histórico que ainda está no disco. É dele que saem os relatórios, e ele conta só o uso deste computador.
+**O livro de consumo.** A mesma leitura das sessões do Claude Code e do Codex alimenta um livro com os tokens de cada dia por modelo e projeto (entrada, cache lido e gravado, saída e raciocínio), o total de cada hora e, no Claude, o custo equivalente de API. Ele fica em `%APPDATA%\Pulso\consumo`, um arquivo por provedor e mês, por 13 meses; cada resposta entra uma vez só, mesmo fechando e reabrindo o Pulso, e na primeira abertura ele recupera o histórico que ainda está no disco. É dele que saem as abas Visão geral e Gráficos dos Relatórios (a aba API sai do registro do atalho `claude-credito`), e ele conta só o uso deste computador.
 
 **A estimativa do Claude.** O servidor da Anthropic aceita poucas consultas (responde `429` se consultado demais). Para o anel não ficar parado entre uma leitura e outra, o Pulso mantém um índice do custo de cada minuto de uso, montado a partir dos tokens gravados nas sessões. Entre duas leituras exatas ele calcula quanto cada dólar gasto neste computador representa da janela (`pontos que a janela subiu ÷ custo gasto aqui entre as leituras`) e, a partir daí, soma o custo das respostas novas. Assim, o uso da mesma conta em outro computador entra no número exato e não infla a estimativa. O número estimado aparece com `~` e é corrigido a cada leitura exata.
 
@@ -167,6 +170,7 @@ flowchart LR
 | Codex (servidor) | Só quando o Codex fica mais de 5 minutos parado |
 | Claude, leitura exata | A cada 5 min em uso e 15 min parado, nunca menos de 2 min entre consultas; clicar no anel pede uma leitura nova |
 | Claude, estimativa e atividade | A cada resposta gravada, e na hora em que uma sessão muda de estado (sem hooks) |
+| API Anthropic (créditos) | A cada minuto, pelo registro do atalho `claude-credito` |
 | Outros provedores | A cada 5 min, só se o provedor estiver ativado |
 
 ## Tecnologias
@@ -179,6 +183,7 @@ O Pulso não usa nenhum pacote externo: tudo vem do próprio Windows e do .NET F
 | **Windows Forms e GDI+** | Janelas, bandeja, menus e o desenho da cápsula, dos anéis e dos cartões |
 | **DirectWrite** | Todo o texto, nítido em qualquer tamanho e monitor e igual no Windows 10 e no 11 |
 | **Win32** | Janela transparente por pixel, atalho global, detecção de tela cheia e DPI por monitor |
+| **DPAPI e notificações do Windows** | O cofre da chave da API, cifrada para o seu usuário, e a notificação de versão nova com os botões Instalar agora e Depois |
 | **winsqlite3.dll e WMI** | SQLite nativo do Windows (Cursor e OpenCode) e localização do servidor do Antigravity |
 
 ## Privacidade e segurança
@@ -186,10 +191,10 @@ O Pulso não usa nenhum pacote externo: tudo vem do próprio Windows e do .NET F
 | Ponto | Como o Pulso trata |
 |---|---|
 | **Credenciais** | Lê só os logins que cada ferramenta já mantém no seu usuário, em memória e na hora da consulta. Nada é gravado, copiado ou enviado para outro lugar além do servidor oficial de cada uma. A única exceção é a chave da API da Anthropic, e só se você a puser |
-| **Chave da API (opcional)** | Digitada num campo de senha em Configurações › Contas. Fica em `~/.claude-credito/chave.bin`, cifrada pelo Windows (DPAPI) para o seu usuário: não abre em outra conta nem em outro computador. Não aparece na tela, no log nem nos arquivos do Pulso, e só é enviada à Anthropic. Dá para trocar e remover na mesma janela, e desinstalar apagando as configurações remove a chave |
+| **Chave da API (opcional)** | Digitada num campo de senha e guardada cifrada para o seu usuário (veja [Créditos de API da Anthropic](#créditos-de-api-da-anthropic)): não abre em outra conta nem em outro computador, não aparece na tela, no log nem nos arquivos do Pulso e só é enviada à Anthropic. Desinstalar apagando as configurações remove a chave |
 | **Token vencido** | Um token do Claude vencido nunca é enviado; o Pulso espera o Claude Code renová-lo |
-| **O que fica salvo** | Só `%APPDATA%\Pulso`: suas escolhas, as últimas leituras, o uso por minuto e por projeto, o livro de consumo (tokens por dia, modelo e nome da pasta do projeto, e o total de cada hora, nunca o conteúdo das conversas) e o log. Nenhuma credencial. Quem usa os créditos de API tem também `~/.claude-credito`, com a chave cifrada, o ciclo do crédito e o registro do custo de cada tarefa |
-| **Atualização** | Consulta as Releases públicas deste repositório, sem login; o Pulso não guarda senha nem token do GitHub. O exe baixado só substitui o instalado se o tamanho e o SHA-256 conferirem com os publicados |
+| **O que fica salvo** | Só `%APPDATA%\Pulso`: suas escolhas, as últimas leituras, o uso por minuto e por projeto, o livro de consumo (contagens de tokens, nunca o conteúdo das conversas) e o log. Nenhuma credencial. Quem usa os créditos de API tem também `~/.claude-credito`, com a chave cifrada, o ciclo do crédito e o custo de cada tarefa |
+| **Atualização** | Consulta as Releases públicas deste repositório, sem login nem token do GitHub, e só troca o exe se o tamanho e o SHA-256 conferirem com os publicados |
 | **Barra de status (opcional)** | Ligada só nas Configurações: grava uma linha no `~/.claude/settings.json`, com backup, e desligar remove a linha |
 | **Limites (opcional)** | Ligados só nas Configurações › Limites: gravam o hook do Pulso no `~/.claude/settings.json` e no `~/.codex/hooks.json`, com backup, e desligar devolve o arquivo como era. O hook só lê o % que o Pulso já calculou; com o Pulso fechado, ele deixa tudo passar. Fora isso e a barra de status, nada é instalado no Claude Code nem no Codex |
 | **Cápsula adaptável** | Lê o brilho médio de uma faixa fina da tela ao lado da cápsula; nada da imagem é guardado |
@@ -200,10 +205,10 @@ Medido com o Pulso aberto, o Claude trabalhando e o indicador de atividade anima
 
 | | Pulso |
 |---|---|
-| Memória em uso | ~60 MB (41 MB próprios) |
-| CPU | ~0,2% |
-| Programa no disco | 590 KB |
-| Dados salvos | ~0,6 MB |
+| Memória em uso | ~60 MB (40 a 50 MB próprios) |
+| CPU | ~0,5% |
+| Programa no disco | 746 KB |
+| Dados salvos | ~0,8 MB |
 
 A cápsula só redesenha quando algo muda: 60 quadros por segundo durante a animação de abrir, 10 por segundo com um agente trabalhando e nenhum quando está tudo parado.
 
@@ -213,15 +218,17 @@ A cápsula só redesenha quando algo muda: 60 quadros por segundo durante a anim
 Pulso/
 ├── src/
 │   ├── App.cs          # Ponto de entrada: instância única, liga leituras, cápsula, bandeja e avisos
-│   ├── Core/           # Configurações, modelo, ritmo, avisos, idiomas, instalação, atualização e integrações
-│   ├── Sources/        # De onde vêm os números: Claude, Codex e os outros provedores
-│   └── Ui/             # O que aparece na tela: cápsula, cartões, Configurações, bandeja e texto
-├── assets/             # Ícone do app (gerado por tools/gerar-icone.ps1) e o atalho claude-credito, embutido no exe
+│   ├── Core/           # Configurações, ritmo, avisos, idiomas, livro de consumo, relatórios, limites, instalação e atualização
+│   ├── Sources/        # De onde vêm os números: Claude, Codex, créditos de API e os outros provedores
+│   └── Ui/             # O que aparece na tela: cápsula, cartões, Configurações e Relatórios, bandeja, notificação e texto
+├── assets/             # Ícone do app e o atalho claude-credito, embutido no exe
+├── tools/              # gerar-icone.ps1 (o ícone) e publicar.ps1 (publica a versão nas Releases)
 ├── docs/imagens/       # Imagens deste README
+├── .github/workflows/  # Verificação no GitHub: compila no Windows a cada envio
 ├── app.manifest        # DPI por monitor e controles visuais do Windows
 ├── build.cmd           # Compila o bin\Pulso.exe
 ├── instalar.cmd        # Compila e instala (ou reinstala por cima)
-└── atualizar.cmd       # Baixa a versão nova do GitHub e reinstala
+└── atualizar.cmd       # Num clone do repositório: baixa as mudanças (git pull) e reinstala
 ```
 
 ## Instalação
@@ -232,13 +239,15 @@ O Pulso roda em qualquer computador com **Windows 10 ou 11** e se instala como u
 2. Se o Windows avisar que protegeu o computador (o Pulso não tem assinatura digital), clique em **Mais informações** › **Executar assim mesmo**.
 3. Na janela **Instalar o Pulso**, escolha os atalhos (**Menu Iniciar** vem marcado; **área de trabalho**, desmarcado) e clique em **Instalar**: uma barra mostra o progresso enquanto ele se copia para a pasta de programas do usuário e entra em Aplicativos do Windows. No fim, **OK** abre o Pulso, que fica com o ícone na bandeja.
 
-O exe vem das [Releases](https://github.com/LucasDias777/Pulso/releases) deste repositório, e é por elas que o Pulso instalado assim se atualiza.
+O exe vem das [Releases](https://github.com/LucasDias777/Pulso/releases) deste repositório, e é por elas que o Pulso instalado assim se atualiza. Quem prefere compilar clona o repositório e roda `instalar.cmd`, que usa o compilador do .NET Framework do próprio Windows; instalado assim, o Pulso se atualiza pelo projeto.
 
 ## Atualização
 
-O Pulso procura versão nova sozinho, 2 minutos depois de abrir e a cada 12 horas, e também pelo botão **Procurar atualização** em Configurações › Geral. Ele compara a versão instalada com a última [Release](https://github.com/LucasDias777/Pulso/releases) deste repositório, que é público: não precisa de login nem de conta no GitHub.
+O Pulso procura versão nova sozinho, 2 minutos depois de abrir e a cada 12 horas, e também pelo botão **Procurar atualização** em Configurações › Geral, comparando com a última [Release](https://github.com/LucasDias777/Pulso/releases) deste repositório público.
 
-Quando a procura automática acha versão nova, o Pulso avisa com uma notificação do Windows (clicar nela abre as Configurações na seção Atualizações), e aparecem **Instalar atualização** em Configurações › Geral e **Atualizar o Pulso (versão nova)** na bandeja. Ao instalar, uma janela mostra a porcentagem do download do `Pulso.exe` novo; ele confere o tamanho e o SHA-256 que o GitHub publica, troca pelo instalado e avisa que terminou, com a versão nova. **OK** reabre o Pulso. As configurações e o histórico ficam; se algo falhar, a janela diz o motivo e o Pulso continua na versão de antes.
+Quando acha versão nova, mostra um cartão ao lado da cápsula com a versão, até três mudanças e os botões **Instalar agora** e **Depois**; com a cápsula oculta ou em tela cheia, quem avisa é uma notificação do Windows com os mesmos botões (clicar no corpo dela abre as Configurações em Atualizações). Também aparecem **Instalar atualização** em Configurações › Geral e **Atualizar o Pulso (versão nova)** na bandeja.
+
+Instalar baixa o `Pulso.exe` novo, confere o tamanho e o SHA-256 publicados, troca o instalado e reabre na versão nova, com as configurações e o histórico. Pelo cartão, o arco do logo mostra o andamento; pelas Configurações, uma janela mostra a porcentagem. Se algo falhar, o Pulso diz o motivo e continua na versão de antes. Instalado pelo `instalar.cmd`, a atualização faz o `git pull` e a compilação escondidos, sem janela de console.
 
 Baixar de novo pelo botão **Instalar Pulso** e abrir o `Pulso.exe` também atualiza: ele mostra a versão instalada e a nova e pergunta se substitui.
 
@@ -278,10 +287,10 @@ Por Configurações › Aplicativos do Windows, como qualquer app, ou pelo botã
 | Aba | O que dá para ajustar |
 |---|---|
 | **Contas** | Quais provedores têm anel, a estimativa ao vivo do Claude, a barra de status do Claude Code e a chave e o ciclo dos créditos de API da Anthropic. Mostra o plano e a origem da última leitura de cada um |
-| **Aparência** | Exibição, cápsula adaptável, tamanho (o Pequeno encolhe só a cápsula e os anéis; o texto dos cartões fica como no Médio), tema, anel semanal, ritmo do dia no Claude, consumo por projeto, borda, monitor, arrastável e os limites de cor |
+| **Aparência** | Exibição, cápsula adaptável, tamanho (o Pequeno encolhe só a cápsula e os anéis; o texto dos cartões fica como no Médio), tema, anel semanal, ritmo do dia no Claude, consumo por projeto, borda, monitor, arrastável, os limites de cor e o ícone da bandeja |
 | **Geral** | Idioma, abrir com o Windows, atalho global, cada tipo de aviso e o som, atualizações, pasta de dados e desinstalar |
-| **Relatórios** | O consumo do dia, da semana ou do mês (‹ › volta aos anteriores e **Escolher…** lista os últimos com o total de cada um), filtrado por provedor: resumo, gráfico por hora no dia e por dia na semana e no mês (clicar num dia abre as horas dele) e a fatia de cada provedor, modelo e projeto, com o nome legível do modelo. **Salvar CSV…** abre direto no Excel; **Abrir no navegador** mostra o relatório completo em HTML |
 | **Limites** | Ligar a parada no Claude Code e no Codex e montar as regras: todas as pastas ou uma pasta escolhida (as subpastas entram junto), com o % da sessão de 5 horas e da semana em que o agente para e para qual dos dois vale. Cada regra mostra o uso de agora e se está parando. O Codex pede para aprovar o hook uma vez (`/hooks`) |
+| **Relatórios** | O consumo do dia, da semana ou do mês (‹ › volta aos anteriores e **Escolher…** abre um calendário), filtrado por provedor, em três abas. **Visão geral**: resumo, gráfico por hora no dia e por dia na semana e no mês (clicar num dia abre as horas dele) e a fatia de cada provedor, modelo e projeto. **Gráficos**: destaques, comparação com o período anterior, progressão, semanas do mês, mapa de quando você usa e tendência, agrupados por provedor, modelo ou projeto. **API**: o crédito do ciclo, o gasto por dia e por modelo e cada tarefa paga pela chave. **Exportar** gera a planilha CSV para o Excel ou a página no navegador, uma folha A4 com os gráficos desenhados, pronta para imprimir ou salvar em PDF |
 
 ## Créditos
 
