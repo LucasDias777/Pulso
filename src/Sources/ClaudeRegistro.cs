@@ -8,18 +8,34 @@ namespace Pulso
 {
     // Atividade das sessões do Claude Code pelo registro que ele mesmo mantém em ~/.claude/sessions/<pid>.json
     // ("status": busy | waiting | idle). Dispensa hooks: nada é instalado no settings.json.
+    // Lê o do Windows e, com a distro ligada, o do Claude Code do WSL (ver ClaudeLocal), que o vigia do Windows não
+    // enxerga: lá vale só a leitura de cada segundo.
     class ClaudeRegistro : IDisposable
     {
         FileSystemWatcher fsw;
         Timer relogio;
         int lendo;
         readonly Dictionary<string, string> statusAnterior = new Dictionary<string, string>();
-        readonly Dictionary<int, DateTime> vivoConferido = new Dictionary<int, DateTime>();
+        readonly Dictionary<string, DateTime> vivoConferido = new Dictionary<string, DateTime>(); // "w123" (Windows), "l123" (Linux)
 
         public event Action FimDeTurno;
-        public bool Disponivel { get { return Directory.Exists(Pasta); } }
+        // O Claude Code do WSL é de versão nova (tem o registro); com a distro desligada não dá para conferir sem ligá-la
+        public bool Disponivel { get { return Directory.Exists(Pasta) || ClaudeLocal.TemWsl; } }
 
-        static string Pasta { get { return Path.Combine(Caminhos.ClaudeDir, "sessions"); } }
+        static string Pasta { get { return Path.Combine(ClaudeLocal.DirWindows, "sessions"); } }
+        static string PastaWsl { get { return ClaudeLocal.TemWsl ? Path.Combine(ClaudeLocal.DirWsl, "sessions") : null; } }
+
+        static IEnumerable<KeyValuePair<string, bool>> Arquivos()
+        {
+            if (Directory.Exists(Pasta))
+                foreach (var a in Directory.GetFiles(Pasta, "*.json")) yield return new KeyValuePair<string, bool>(a, false);
+            string[] doWsl = null;
+            if (PastaWsl != null && ClaudeLocal.WslLigado)
+                try { if (Directory.Exists(PastaWsl)) doWsl = Directory.GetFiles(PastaWsl, "*.json"); }
+                catch (IOException) { } // a distro pode estar desligando
+            if (doWsl != null)
+                foreach (var a in doWsl) yield return new KeyValuePair<string, bool>(a, true);
+        }
 
         public void Iniciar()
         {
@@ -48,18 +64,20 @@ namespace Pulso
             if (Interlocked.Exchange(ref lendo, 1) == 1) return;
             try
             {
-                if (!Directory.Exists(Pasta)) return;
                 var vistas = new HashSet<string>();
                 bool mudou = false, terminou = false;
-                foreach (var arq in Directory.GetFiles(Pasta, "*.json"))
+                foreach (var kv in Arquivos())
                 {
+                    string arq = kv.Key;
+                    bool linux = kv.Value;
                     object o;
                     try { o = Json.Parse(Caminhos.LerCompartilhado(arq)); }
                     catch (IOException) { continue; }
+                    catch (UnauthorizedAccessException) { continue; }
                     string id = Json.Str(o, "sessionId");
                     int pid = (int)(Json.Num(o, "pid") ?? 0);
                     // Tarefa do claude-credito (paga pela chave): quem anima é o anel da API, não o do Claude
-                    if (id == null || SessoesDaApi.Contem(id, true) || (pid > 0 && !Vivo(pid))) continue;
+                    if (id == null || SessoesDaApi.Contem(id, true) || (pid > 0 && !(linux ? VivoNoLinux(pid) : Vivo(pid)))) continue;
                     vistas.Add(id);
                     string status = Json.Str(o, "status") ?? "idle";
                     var quando = Json.Data(o, "statusUpdatedAt") ?? Json.Data(o, "updatedAt") ?? DateTime.UtcNow;
@@ -113,20 +131,36 @@ namespace Pulso
         // O arquivo fica para trás quando o Claude Code fecha à força; confere o processo a cada 10 s
         bool Vivo(int pid)
         {
+            string k = "w" + pid;
             DateTime visto;
-            if (vivoConferido.TryGetValue(pid, out visto) && (DateTime.UtcNow - visto).TotalSeconds < 10) return true;
+            if (vivoConferido.TryGetValue(k, out visto) && (DateTime.UtcNow - visto).TotalSeconds < 10) return true;
             try
             {
                 using (var p = Process.GetProcessById(pid))
                 {
-                    if (p.HasExited) { vivoConferido.Remove(pid); return false; }
+                    if (p.HasExited) { vivoConferido.Remove(k); return false; }
                 }
-                vivoConferido[pid] = DateTime.UtcNow;
+                vivoConferido[k] = DateTime.UtcNow;
                 return true;
             }
-            catch (ArgumentException) { vivoConferido.Remove(pid); return false; }
+            catch (ArgumentException) { vivoConferido.Remove(k); return false; }
             catch (InvalidOperationException) { return false; }
-            catch (System.ComponentModel.Win32Exception) { vivoConferido[pid] = DateTime.UtcNow; return true; } // sem acesso, mas existe
+            catch (System.ComponentModel.Win32Exception) { vivoConferido[k] = DateTime.UtcNow; return true; } // sem acesso, mas existe
+        }
+
+        // O pid do registro do WSL é do Linux: vivo se /proc/<pid> existe na distro (só chamado com ela ligada)
+        bool VivoNoLinux(int pid)
+        {
+            string k = "l" + pid;
+            DateTime visto;
+            if (vivoConferido.TryGetValue(k, out visto) && (DateTime.UtcNow - visto).TotalSeconds < 10) return true;
+            string proc = ClaudeLocal.NaDistro("/proc/" + pid);
+            bool vivo;
+            try { vivo = proc != null && Directory.Exists(proc); }
+            catch { vivo = false; }
+            if (vivo) vivoConferido[k] = DateTime.UtcNow;
+            else vivoConferido.Remove(k);
+            return vivo;
         }
 
         public void Dispose()

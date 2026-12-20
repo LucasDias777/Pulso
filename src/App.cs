@@ -285,9 +285,11 @@ namespace Pulso
             // (sem nenhum dos dois não haveria como chamá-la, então abre como sempre)
             if (inicio && Config.Atual.Mostrar != Mostrar.Oculto && (bandeja.Visivel || AtalhoAtivo)) Notch.OcultoPeloAtalho = true;
             Notch.Show();
+            // Claude Code do Windows e, se houver, o do WSL (ver ClaudeLocal): antes de qualquer leitura do Claude
+            ClaudeLocal.Resolver();
             lock (Estado.Trava)
             {
-                Estado.Claude.Presente = System.IO.Directory.Exists(Caminhos.ClaudeDir);
+                Estado.Claude.Presente = System.IO.Directory.Exists(ClaudeLocal.DirWindows) || ClaudeLocal.TemWsl;
                 Estado.Claude.Ausencia = Estado.Claude.Presente ? null : "Claude Code não instalado";
                 Estado.Codex.Presente = System.IO.Directory.Exists(Caminhos.CodexDir);
                 Estado.Codex.Ausencia = Estado.Codex.Presente ? null : "Codex não instalado";

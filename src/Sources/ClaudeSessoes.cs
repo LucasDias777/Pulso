@@ -36,8 +36,13 @@ namespace Pulso
         public event Action NovoCusto;           // uma resposta recente entrou no índice
         public event Action FimDeTurno;          // uma sessão principal terminou de responder (agora)
         public event Action EmDia;               // índice completo (atrasado lido)
+        public event Action Recuperou;           // leu depois o atrasado do WSL, que ligou com o Pulso aberto
         public bool AtividadePeloArquivo;        // só quando não há o registro ~/.claude/sessions
-        public bool Pronto { get { return seguidor != null && seguidor.EstaEmDia; } }
+        public bool Pronto { get { return pronto; } }
+        volatile bool pronto;
+
+        // Transcritos do Claude Code do WSL (ver ClaudeLocal), lidos junto com os do Windows: quem usa os dois soma os dois
+        Seguidor wsl;
 
         static string Arquivo { get { return Path.Combine(Caminhos.Dados, "custos.json"); } }
 
@@ -45,17 +50,54 @@ namespace Pulso
         {
             Consumo.Claude.Carregar();
             Carregar();
-            seguidor = new Seguidor(Caminhos.ClaudeProjetos, AoLinha, TimeSpan.FromMinutes(20), PosicaoInicial);
-            seguidor.EmDia += delegate
-            {
-                int relidos = Consumo.Claude.ConcluirReconstrucao();
-                Log.Info("claude: índice de custo em dia (" + porMinuto.Count + " minutos com uso" + (relidos > 0 ? ", " + relidos + " dias relidos no livro de consumo" : "") + ")");
-                Salvar();
-                var h = EmDia;
-                if (h != null) h();
-            };
+            seguidor = new Seguidor(Path.Combine(ClaudeLocal.DirWindows, "projects"), AoLinha, TimeSpan.FromMinutes(20), PosicaoInicial);
+            seguidor.EmDia += EmDiaUm;
+            if (ClaudeLocal.TemWsl) SeguirWsl(false);
             seguidor.Iniciar();
+            if (wsl != null) wsl.Iniciar();
             salvar = new Timer(delegate { if (mudouDesdeSalvar) Salvar(); }, null, 30000, 30000);
+        }
+
+        // Claude Code do WSL achado com o Pulso aberto (ver ClaudeLocal.Achou)
+        public void AdicionarWsl()
+        {
+            if (wsl != null || !ClaudeLocal.TemWsl) return;
+            SeguirWsl(true);
+            wsl.Iniciar();
+        }
+
+        void SeguirWsl(bool depois)
+        {
+            wsl = new Seguidor(Path.Combine(ClaudeLocal.DirWsl, "projects"), AoLinha, TimeSpan.FromMinutes(20), PosicaoInicial);
+            wsl.SemVigia = true;
+            wsl.Acessivel = () => ClaudeLocal.WslLigado;
+            // Achado depois: o primeiro "em dia" dele já é atrasado lido com o índice pronto
+            if (depois) wsl.EmDia += AtrasadoDoWsl;
+            else wsl.EmDia += EmDiaUm;
+            wsl.Recuperou += AtrasadoDoWsl;
+        }
+
+        int emDia;
+
+        // O índice fica em dia quando as duas pastas (ou só a do Windows) leram o atrasado da partida. Com a distro
+        // desligada, a do WSL fica em dia sem ler nada, e o atrasado dela chega depois por Recuperou
+        void EmDiaUm()
+        {
+            if (Interlocked.Increment(ref emDia) < (wsl == null ? 1 : 2)) return;
+            pronto = true;
+            int relidos = Consumo.Claude.ConcluirReconstrucao();
+            Log.Info("claude: índice de custo em dia (" + porMinuto.Count + " minutos com uso" + (relidos > 0 ? ", " + relidos + " dias relidos no livro de consumo" : "") + ")");
+            Salvar();
+            var h = EmDia;
+            if (h != null) h();
+        }
+
+        void AtrasadoDoWsl()
+        {
+            Log.Info("claude: atrasado do Claude Code do WSL lido (" + porMinuto.Count + " minutos com uso)");
+            Salvar();
+            var h = Recuperou;
+            if (h != null) h();
         }
 
         // Arquivo já indexado: continua de onde parou. Novo e dos meses que o livro guarda: do começo. Antigo: do fim.
@@ -221,7 +263,7 @@ namespace Pulso
 
         void Salvar()
         {
-            if (seguidor == null || !seguidor.EstaEmDia) return; // índice pela metade não vale salvar como se estivesse completo
+            if (!Pronto) return; // índice pela metade não vale salvar como se estivesse completo
             var livro = Consumo.Claude.Preparar();               // antes das posições (ver Consumo.Preparar)
             try
             {
@@ -235,6 +277,7 @@ namespace Pulso
                 }
                 var p = new Dictionary<string, object>();
                 foreach (var kv in seguidor.Posicoes()) if (File.Exists(kv.Key)) p[kv.Key] = kv.Value;
+                PosicoesDoWsl(p);
                 Caminhos.GravarAtomico(Arquivo, Json.Write(new Dictionary<string, object>
                 {
                     { "versao", Versao }, { "porMinuto", m }, { "porProjeto", Projetos.Claude.ParaJson(DateTime.UtcNow - Guardar) }, { "posicoes", p },
@@ -242,6 +285,20 @@ namespace Pulso
                 livro.Gravar();
             }
             catch (Exception e) { livro.Desistir(); Log.Erro("salvar índice de custo", e); }
+        }
+
+        // Do WSL: as posições da varredura, que já tira as de arquivo apagado (File.Exists iria à distro a cada arquivo).
+        // Antes da primeira varredura (distro desligada desde a abertura), ficam as salvas, senão o atrasado seria relido
+        void PosicoesDoWsl(Dictionary<string, object> p)
+        {
+            string dir = ClaudeLocal.DirWsl;
+            if (dir == null) return;
+            if (wsl == null || !wsl.Varreu)
+            {
+                foreach (var kv in posicoesSalvas) if (kv.Key.StartsWith(dir, StringComparison.OrdinalIgnoreCase)) p[kv.Key] = kv.Value;
+                return;
+            }
+            foreach (var kv in wsl.Posicoes()) p[kv.Key] = kv.Value;
         }
 
         void Marcar(string sessao, string cwd, Atividade a)
@@ -331,6 +388,7 @@ namespace Pulso
             if (salvar != null) salvar.Dispose();
             Salvar();
             if (seguidor != null) seguidor.Dispose();
+            if (wsl != null) wsl.Dispose();
         }
     }
 }

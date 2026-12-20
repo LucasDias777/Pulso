@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 
@@ -15,25 +16,29 @@ namespace Pulso
         public static string Estado { get { return Path.Combine(Dados, "estado.json"); } }
         public static string LogArquivo { get { return Path.Combine(Dados, "pulso.log"); } }
 
+        // Pasta do usuário de onde sai a credencial e a conta do Claude Code: a do Windows, ou a de dentro do WSL quando o
+        // Claude Code de lá é o usado (ver ClaudeLocal). Quem lê dela pergunta antes ClaudeLocal.Acessivel
+        public static string ClaudeHome { get { return ClaudeLocal.HomePrincipal ?? Home; } }
+
         // Respeita CLAUDE_CONFIG_DIR / CODEX_HOME, como o próprio Claude Code e o Codex
         public static string ClaudeDir
         {
             get
             {
                 string v = Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR");
-                return string.IsNullOrEmpty(v) ? Path.Combine(Home, ".claude") : v;
+                return string.IsNullOrEmpty(v) ? Path.Combine(ClaudeHome, ".claude") : v;
             }
         }
-        public static string ClaudeProjetos { get { return Path.Combine(ClaudeDir, "projects"); } }
         public static string ClaudeCredenciais { get { return Path.Combine(ClaudeDir, ".credentials.json"); } }
-        public static string ClaudeSettings { get { return Path.Combine(ClaudeDir, "settings.json"); } }
+        // O do Claude Code do Windows (o Z.ai lê dele); barra de status e limites tratam os dois (Integracao.Lugares)
+        public static string ClaudeSettings { get { return Path.Combine(ClaudeLocal.DirWindows, "settings.json"); } }
         // Conta logada (oauthAccount): fica em ~/.claude.json, fora da pasta .claude, ou dentro de CLAUDE_CONFIG_DIR
         public static string ClaudeConta
         {
             get
             {
                 string v = Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR");
-                return Path.Combine(string.IsNullOrEmpty(v) ? Home : v, ".claude.json");
+                return Path.Combine(string.IsNullOrEmpty(v) ? ClaudeHome : v, ".claude.json");
             }
         }
 
@@ -60,10 +65,19 @@ namespace Pulso
             {
                 string tmp = arq + ".tmp";
                 File.WriteAllText(tmp, conteudo, new UTF8Encoding(false));
-                if (File.Exists(arq)) File.Replace(tmp, arq, null);
-                else File.Move(tmp, arq);
+                if (!File.Exists(arq)) { File.Move(tmp, arq); return; }
+                try { File.Replace(tmp, arq, null); }
+                catch (IOException)
+                {
+                    // Na pasta do WSL (\\wsl$) o File.Replace não existe ("Não há suporte para o pedido"); lá a troca por nome
+                    // com substituição é o rename do Linux, que também é atômico
+                    if (!MoveFileEx(tmp, arq, 1 /* MOVEFILE_REPLACE_EXISTING */)) throw;
+                }
             }
         }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern bool MoveFileEx(string de, string para, int opcoes);
 
         // Lê arquivo que outro processo mantém aberto para escrita
         public static string LerCompartilhado(string arq)

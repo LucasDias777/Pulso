@@ -14,25 +14,49 @@ namespace Pulso
     static class Integracao
     {
         static string Exe { get { return Instalacao.ExeOficial; } }
-        static string Comando { get { return "\"" + Exe.Replace("\\", "/") + "\" --statusline"; } }
+
+        // settings.json de cada Claude Code deste computador: o do Windows e o do WSL (ver ClaudeLocal), cada um com o
+        // caminho do Pulso.exe como ele o executa (no WSL, /mnt/c/...). O do WSL só com a distro ligada: abrir o arquivo
+        // com ela desligada a ligaria
+        class Lugar { public string Settings; public bool Linux; }
+
+        static List<Lugar> Lugares()
+        {
+            var r = new List<Lugar>();
+            if (!ClaudeLocal.TemWsl || Directory.Exists(ClaudeLocal.DirWindows)) r.Add(new Lugar { Settings = Path.Combine(ClaudeLocal.DirWindows, "settings.json") });
+            if (ClaudeLocal.WslLigado) r.Add(new Lugar { Settings = Path.Combine(ClaudeLocal.DirWsl, "settings.json"), Linux = true });
+            return r;
+        }
+
+        static string ExeDe(Lugar l) { return l.Linux ? ClaudeLocal.CaminhoNoLinux(Exe) : Exe.Replace("\\", "/"); }
 
         // ---- Barra de status do Claude Code (terminal) ----
         // Quando o Claude Code roda no terminal, ele entrega à barra de status o consumo exato a cada resposta
         // (rate_limits). O Pulso vira essa barra: recebe o valor na hora e ainda escreve um resumo no terminal.
+        // Vale para o do Windows e o do WSL: o Pulso.exe chamado de lá é um processo do Windows e fala com o aberto.
 
-        public static bool BarraInstalada()
+        public static bool BarraInstalada() { return Lugares().Any(l => BarraInstalada(l.Settings)); }
+
+        static bool BarraInstalada(string arq)
         {
-            try { return File.Exists(Caminhos.ClaudeSettings) && File.ReadAllText(Caminhos.ClaudeSettings).Contains("--statusline\"") && File.ReadAllText(Caminhos.ClaudeSettings).Contains("Pulso.exe"); }
+            try { string t = File.Exists(arq) ? File.ReadAllText(arq) : ""; return t.Contains("--statusline\"") && t.Contains("Pulso.exe"); }
             catch { return false; }
         }
 
         public static bool BarraDeOutro(out string atual)
         {
             atual = null;
+            foreach (var l in Lugares()) if (BarraDeOutro(l.Settings, out atual)) return true;
+            return false;
+        }
+
+        static bool BarraDeOutro(string arq, out string atual)
+        {
+            atual = null;
             try
             {
-                if (!File.Exists(Caminhos.ClaudeSettings)) return false;
-                var o = Json.Parse(File.ReadAllText(Caminhos.ClaudeSettings));
+                if (!File.Exists(arq)) return false;
+                var o = Json.Parse(File.ReadAllText(arq));
                 string cmd = Json.Str(o, "statusLine", "command");
                 if (cmd == null) return false;
                 atual = cmd;
@@ -41,20 +65,32 @@ namespace Pulso
             catch { return false; }
         }
 
-        // Inserção textual da chave no fim do objeto: o resto do arquivo fica byte a byte igual. Backup antes.
+        // Em cada Claude Code que ainda não a tem. Devolve o primeiro problema (os outros lugares seguem)
         public static string InstalarBarra()
         {
-            string arq = Caminhos.ClaudeSettings;
+            string erro = null;
+            foreach (var l in Lugares())
+            {
+                string e = InstalarBarra(l);
+                if (erro == null) erro = e;
+            }
+            return erro;
+        }
+
+        // Inserção textual da chave no fim do objeto: o resto do arquivo fica byte a byte igual. Backup antes.
+        static string InstalarBarra(Lugar l)
+        {
+            string arq = l.Settings;
             string texto = File.Exists(arq) ? File.ReadAllText(arq) : "{}";
             string outro;
-            if (BarraDeOutro(out outro)) return "Já existe uma barra de status configurada ({0}). Nada foi alterado.".T(outro);
-            if (BarraInstalada()) return null;
+            if (BarraDeOutro(arq, out outro)) return "Já existe uma barra de status configurada ({0}). Nada foi alterado.".T(outro);
+            if (BarraInstalada(arq)) return null;
             if (Json.Parse(texto) == null) return "O settings.json do Claude Code não é um JSON válido. Nada foi alterado.".T();
             int fim = texto.LastIndexOf('}');
             if (fim < 0) return "Formato inesperado no settings.json. Nada foi alterado.".T();
             string antes = texto.Substring(0, fim).TrimEnd();
             bool vazio = antes.EndsWith("{");
-            var cmd = new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(Comando);
+            var cmd = new System.Web.Script.Serialization.JavaScriptSerializer().Serialize("\"" + ExeDe(l) + "\" --statusline");
             string bloco = (vazio ? "" : ",") + "\n  \"statusLine\": { \"type\": \"command\", \"command\": " + cmd + ", \"padding\": 0 }\n";
             string novo = antes + bloco + texto.Substring(fim);
             if (Json.Parse(novo) == null) return "Não consegui montar um JSON válido. Nada foi alterado.".T();
@@ -65,7 +101,17 @@ namespace Pulso
 
         public static string RemoverBarra()
         {
-            string arq = Caminhos.ClaudeSettings;
+            string erro = null;
+            foreach (var l in Lugares())
+            {
+                string e = RemoverBarra(l.Settings);
+                if (erro == null) erro = e;
+            }
+            return erro;
+        }
+
+        static string RemoverBarra(string arq)
+        {
             if (!File.Exists(arq)) return null;
             string texto = File.ReadAllText(arq);
             var re = new Regex(@",?\s*""statusLine""\s*:\s*\{[^{}]*Pulso\.exe[^{}]*\}", RegexOptions.IgnoreCase);
@@ -88,12 +134,16 @@ namespace Pulso
         // ferramenta no meio. Só o valor de "hooks" é reescrito; o resto do arquivo fica byte a byte igual. Backup antes.
         static readonly string[] EventosLimite = { "UserPromptSubmit", "PreToolUse", "PostToolUse" };
 
-        static string ArquivoHooks(string provedor) { return provedor == "claude" ? Caminhos.ClaudeSettings : Path.Combine(Caminhos.CodexDir, "hooks.json"); }
+        // Do Claude: o settings.json de cada Claude Code deste computador (Windows e WSL); do Codex, o hooks.json dele
+        static List<Lugar> ArquivosHooks(string provedor)
+        {
+            return provedor == "claude" ? Lugares() : new List<Lugar> { new Lugar { Settings = Path.Combine(Caminhos.CodexDir, "hooks.json") } };
+        }
         // O Claude Code aceita o caminho entre aspas, como na barra de status. O Codex roda o hook pelo PowerShell no Windows,
         // que só executa um caminho entre aspas com o operador & — testado: aspas sozinhas, cmd /c e commandWindows falham
-        static string ComandoLimite(string provedor)
+        static string ComandoLimite(string provedor, Lugar l)
         {
-            return provedor == "codex" ? "& \"" + Exe + "\" --limite codex" : "\"" + Exe.Replace("\\", "/") + "\" --limite " + provedor;
+            return provedor == "codex" ? "& \"" + Exe + "\" --limite codex" : "\"" + ExeDe(l) + "\" --limite " + provedor;
         }
 
         static bool DoPulso(object handler, string provedor)
@@ -102,11 +152,12 @@ namespace Pulso
             return cmd.IndexOf("Pulso.exe", StringComparison.OrdinalIgnoreCase) >= 0 && cmd.Contains("--limite " + provedor);
         }
 
-        public static bool LimiteInstalado(string provedor)
+        public static bool LimiteInstalado(string provedor) { return ArquivosHooks(provedor).Any(l => LimiteInstalado(provedor, l.Settings)); }
+
+        static bool LimiteInstalado(string provedor, string arq)
         {
             try
             {
-                string arq = ArquivoHooks(provedor);
                 if (!File.Exists(arq)) return false;
                 var hooks = Json.Obj(Json.Parse(File.ReadAllText(arq)), "hooks");
                 return hooks != null && hooks.Values.OfType<object[]>().SelectMany(g => g)
@@ -120,7 +171,18 @@ namespace Pulso
 
         static string MexerNosHooks(string provedor, bool instalar)
         {
-            string arq = ArquivoHooks(provedor);
+            string erro = null;
+            foreach (var l in ArquivosHooks(provedor))
+            {
+                string e = MexerNosHooks(provedor, instalar, l);
+                if (erro == null) erro = e;
+            }
+            return erro;
+        }
+
+        static string MexerNosHooks(string provedor, bool instalar, Lugar l)
+        {
+            string arq = l.Settings;
             if (!instalar && !File.Exists(arq)) return null;
             string texto = File.Exists(arq) ? File.ReadAllText(arq) : "{}";
             if (!(Json.Parse(texto) is IDictionary<string, object>)) return "O arquivo {0} não é um JSON válido. Nada foi alterado.".T(arq);
@@ -150,7 +212,7 @@ namespace Pulso
             if (instalar)
                 foreach (var ev in EventosLimite)
                 {
-                    var handler = new Dictionary<string, object> { { "type", "command" }, { "command", ComandoLimite(provedor) }, { "timeout", 10 } };
+                    var handler = new Dictionary<string, object> { { "type", "command" }, { "command", ComandoLimite(provedor, l) }, { "timeout", 10 } };
                     var grupo = new Dictionary<string, object>();
                     if (ev != "UserPromptSubmit") grupo["matcher"] = "*";
                     grupo["hooks"] = new object[] { handler };

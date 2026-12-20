@@ -31,7 +31,7 @@
 <p>
   <img alt="Windows 10 e 11" src="https://img.shields.io/badge/Windows-10_|_11-0078D4?style=for-the-badge" />
   <img alt=".NET Framework 4.8" src="https://img.shields.io/badge/.NET_Framework-4.8-512BD4?style=for-the-badge" />
-  <img alt="Versão 1.7.2" src="https://img.shields.io/badge/Vers%C3%A3o-1.7.2-00c46a?style=for-the-badge" />
+  <img alt="Versão 1.7.3" src="https://img.shields.io/badge/Vers%C3%A3o-1.7.3-00c46a?style=for-the-badge" />
 </p>
 
 <br/>
@@ -92,7 +92,7 @@ Claude e Codex vêm ligados; os outros se ativam na aba **Contas**.
 
 | Provedor | De onde vem o número |
 |---|---|
-| **Claude Code** | Leitura exata do servidor da Anthropic com o login do próprio Claude Code, mais a estimativa ao vivo pelos tokens de cada resposta |
+| **Claude Code** | Leitura exata do servidor da Anthropic com o login do próprio Claude Code, mais a estimativa ao vivo pelos tokens de cada resposta. Acha sozinho o do Windows e o do WSL (terminal do Ubuntu, VS Code em WSL) e soma os dois |
 | **Codex** | Os arquivos de sessão do Codex, com o consumo exato a cada resposta |
 | **Copilot, Cursor, Grok, z.ai, OpenCode e Antigravity** | O login ou a chave que cada ferramenta já guarda e a API de uso dela |
 | **API Anthropic (créditos)** | O custo de cada tarefa paga pela chave da API, somado no ciclo do crédito |
@@ -144,7 +144,7 @@ C# 5 sobre o .NET Framework 4.8 que já vem no Windows, compilado pelo `csc.exe`
 - A chave da API, se você a puser, fica cifrada pelo Windows só para o seu usuário e nunca aparece na tela nem no log.
 - Em `%APPDATA%\Pulso` ficam suas escolhas, as leituras e a contagem de tokens, nunca o conteúdo das conversas.
 - A atualização só troca o exe se o tamanho e o SHA-256 conferirem com a Release publicada.
-- A barra de status e os limites são opcionais: gravam no `settings.json` do Claude Code e no `hooks.json` do Codex com backup, e desligar desfaz.
+- A barra de status e os limites são opcionais: gravam no `settings.json` do Claude Code (o do Windows e o do WSL) e no `hooks.json` do Codex com backup, e desligar desfaz.
 
 ## Leveza
 

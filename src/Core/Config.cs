@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 
@@ -49,6 +50,10 @@ namespace Pulso
         // de oferecer "Proteger a chave…" e trata a conta como configurada. Não tem botão: liga-se aqui no config.json.
         // É só a escolha; a chave nunca fica neste arquivo
         public bool ChaveDaApiNoArquivo;
+        // Claude Code achado dentro do WSL (ver ClaudeLocal): a distro, a pasta do usuário nela e a última vez em que ele foi
+        // visto em uso. Sem botão: o Pulso anota sozinho, para a próxima abertura saber onde ler mesmo com a distro desligada
+        public string ClaudeWslDistro, ClaudeWslHome;
+        public DateTime ClaudeWslVisto = DateTime.MinValue;
         public List<RegraLimite> Limites = new List<RegraLimite>(); // aba Limites: onde o Claude Code e o Codex param sozinhos
 
         public static Config Atual = new Config();
@@ -107,6 +112,10 @@ namespace Pulso
                     c.Arrastavel = Json.Bool(o, "arrastavel") ?? c.Arrastavel;
                     c.Idioma = Json.Str(o, "idioma") ?? c.Idioma;
                     c.ChaveDaApiNoArquivo = Json.Bool(o, "chaveDaApiNoArquivo") ?? c.ChaveDaApiNoArquivo;
+                    c.ClaudeWslDistro = Json.Str(o, "claudeWslDistro");
+                    c.ClaudeWslHome = Json.Str(o, "claudeWslHome");
+                    DateTime visto;
+                    if (DateTime.TryParse(Json.Str(o, "claudeWslVisto"), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out visto)) c.ClaudeWslVisto = visto.ToUniversalTime();
                     var limites = Json.Arr(o, "limites");
                     if (limites != null) c.Limites = limites.SelectMany(RegraLimite.Ler).Where(r => Pulso.Limites.Provedores.Contains(r.Provedor)).ToList();
                 }
@@ -157,6 +166,9 @@ namespace Pulso
                     { "arrastavel", Arrastavel },
                     { "idioma", Idioma },
                     { "chaveDaApiNoArquivo", ChaveDaApiNoArquivo },
+                    { "claudeWslDistro", ClaudeWslDistro },
+                    { "claudeWslHome", ClaudeWslHome },
+                    { "claudeWslVisto", ClaudeWslVisto == DateTime.MinValue ? null : ClaudeWslVisto.ToString("o", CultureInfo.InvariantCulture) },
                     { "limites", Limites.Select(r => (object)r.ParaJson()).ToArray() },
                 };
                 Caminhos.GravarAtomico(Caminhos.Config, Json.Write(o));

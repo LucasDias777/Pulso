@@ -69,11 +69,17 @@ namespace Pulso
         void AoLinha(string arq, string linha)
         {
             string id = IdSessao(arq);
-            if (linha.IndexOf("\"session_meta\"", StringComparison.Ordinal) >= 0)
+            bool nasceu = linha.IndexOf("\"session_meta\"", StringComparison.Ordinal) >= 0;
+            if (nasceu)
             {
                 var o = Json.Parse(linha);
                 string cwd = Json.Str(o, "payload", "cwd");
                 if (cwd != null) lock (pastaDaSessao) pastaDaSessao[id] = cwd;
+                // Sessão vista desde o começo nasce parada: só conta como trabalho depois que uma tarefa começa. Ao abrir,
+                // o app cria uma sessão escondida da revisão automática (guardian_review) com session_meta, um
+                // response_item de compactação e as configurações, sem tarefa nenhuma, e a cápsula girava 10 min com o
+                // Codex parado (17/12/2026). Conversa e revisão de verdade gravam o task_started logo depois do session_meta
+                lock (foraDeTarefa) foraDeTarefa.Add(id);
             }
 
             // Trabalhando só DENTRO de uma tarefa (do task_started ao task_complete/turn_aborted). Fora dela o Codex também

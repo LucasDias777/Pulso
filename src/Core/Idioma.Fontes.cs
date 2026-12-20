@@ -44,6 +44,7 @@ namespace Pulso
 
             // Erros, notas e detalhes
             { "Entre no Claude Code para ver o consumo exato", "Sign in to Claude Code to see exact usage", "Inicia sesión en Claude Code para ver el consumo exacto" },
+            { "Claude Code do WSL ({0}) desligado; mostrando a última leitura", "Claude Code in WSL ({0}) is off; showing the last reading", "Claude Code de WSL ({0}) apagado; mostrando la última lectura" },
             { "Credencial vencida; o Claude Code a renova no próximo uso", "Credential expired; Claude Code renews it on next use", "Credencial vencida; Claude Code la renueva en el próximo uso" },
             { "Credencial recusada; entre de novo no Claude Code", "Credential rejected; sign in to Claude Code again", "Credencial rechazada; vuelve a iniciar sesión en Claude Code" },
             { "Resposta sem janelas de limite", "Response has no limit windows", "Respuesta sin ventanas de límite" },

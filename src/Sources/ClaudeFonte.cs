@@ -58,6 +58,16 @@ namespace Pulso
             transcritos.FimDeTurno += delegate { servidor.Pedir(TimeSpan.FromSeconds(4)); };
             registro.FimDeTurno += delegate { servidor.Pedir(TimeSpan.FromSeconds(4)); };
             transcritos.EmDia += IndiceEmDia;
+            transcritos.Recuperou += Reancorar;
+            // Claude Code do WSL achado com o Pulso aberto: passa a ler os transcritos de lá e confere a conta já
+            ClaudeLocal.Achou += delegate
+            {
+                lock (Estado.Trava) { Estado.Claude.Presente = true; Estado.Claude.Ausencia = null; }
+                transcritos.AtividadePeloArquivo = !registro.Disponivel;
+                transcritos.AdicionarWsl();
+                servidor.Pedir(TimeSpan.Zero);
+                Estado.Avisar();
+            };
 
             // Âncoras iniciais = últimas leituras salvas (o custo delas é calculado quando o índice ficar pronto)
             lock (Estado.Trava)
@@ -187,6 +197,16 @@ namespace Pulso
             lock (travaAncoras)
                 foreach (var kv in ancoras)
                     if (double.IsNaN(kv.Value.CustoJanela)) kv.Value.CustoJanela = transcritos.CustoEntre(kv.Value.Inicio, kv.Value.Quando);
+            Recalcular();
+        }
+
+        // O atrasado do WSL chegou depois das leituras exatas (a distro ligou com o Pulso aberto): o custo dele, de antes
+        // de cada leitura, já está no % dela. Refaz o custo de cada janela até a leitura, senão a estimativa andava com
+        // esse custo como se fosse gasto novo
+        void Reancorar()
+        {
+            lock (travaAncoras)
+                foreach (var kv in ancoras) kv.Value.CustoJanela = transcritos.CustoEntre(kv.Value.Inicio, kv.Value.Quando);
             Recalcular();
         }
 

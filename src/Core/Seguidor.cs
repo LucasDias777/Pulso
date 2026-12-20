@@ -28,7 +28,18 @@ namespace Pulso
         const int Bloco = 8 * 1024 * 1024;
 
         public event Action EmDia;      // terminou de ler o atrasado da partida
+        public event Action Recuperou;  // leu o atrasado de uma pasta que só ficou à mão depois do EmDia (ver Varrer)
         public bool EstaEmDia { get; private set; }
+
+        // Pasta dentro do WSL (ver ClaudeLocal): o vigia do Windows não recebe aviso de lá, e com a distro desligada nada é
+        // aberto, porque abrir a ligaria. Sem vigia, a varredura mais curta acha os arquivos novos
+        public Func<bool> Acessivel;
+        public bool SemVigia;
+        bool varreu;                    // já houve uma varredura com a pasta à mão
+        public bool Varreu { get { return varreu; } }
+        int recuperar;                  // e ela veio depois do EmDia: avisa Recuperou quando o atrasado for lido
+
+        bool PodeLer { get { return Acessivel == null || Acessivel(); } }
 
         public Seguidor(string raiz, Action<string, string> aoLinha, TimeSpan janelaQuente, Func<string, DateTime, long, long?> posicaoInicial = null)
         {
@@ -43,8 +54,9 @@ namespace Pulso
             ativo = true;
             Varrer(true);
             TentarVigiar();
-            conferir = new Timer(delegate { Conferir(); }, null, 50, IntervaloMs);
-            varrer = new Timer(delegate { Varrer(false); TentarVigiar(); }, null, 20000, 20000);
+            conferir = new Timer(delegate { Conferir(); }, null, 50, SemVigia ? 1000 : IntervaloMs);
+            int v = SemVigia ? 10000 : 20000;
+            varrer = new Timer(delegate { Varrer(false); TentarVigiar(); }, null, v, v);
         }
 
         public Dictionary<string, long> Posicoes()
@@ -54,7 +66,7 @@ namespace Pulso
 
         void TentarVigiar()
         {
-            if (fsw != null || !Directory.Exists(raiz)) return;
+            if (SemVigia || fsw != null || !PodeLer || !Directory.Exists(raiz)) return;
             try
             {
                 // Na grafia da varredura (o DirectoryInfo troca o nome curto 8.3 pelo longo; o vigia, não): com grafias
@@ -85,12 +97,21 @@ namespace Pulso
         // Descobre arquivos (se o watcher perder algum) e marca os recém-alterados como quentes.
         void Varrer(bool inicial)
         {
-            if (!Directory.Exists(raiz)) return;
+            if (!PodeLer || !Directory.Exists(raiz)) return;
+            // Pasta que só ficou à mão agora (a distro do WSL ligou depois do Pulso, ou o Claude Code foi instalado com ele
+            // aberto): vale como a varredura da partida, com as posições do índice salvo. Sem isso os arquivos das últimas
+            // 2 h eram lidos de novo do começo e o custo deles entrava duas vezes
+            bool primeira = !varreu;
+            varreu = true;
+            if (primeira && !inicial && EstaEmDia) inicial = true;
+            else primeira = false;
             try
             {
                 var limite = DateTime.UtcNow - (inicial ? janelaQuente : TimeSpan.FromHours(2));
+                var vistos = SemVigia ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) : null;
                 foreach (var f in new DirectoryInfo(raiz).EnumerateFiles("*.jsonl", SearchOption.AllDirectories))
                 {
+                    if (vistos != null) vistos.Add(f.FullName);
                     DateTime mod = f.LastWriteTimeUtc;
                     lock (trava) { if (posicao.ContainsKey(f.FullName) && (mod < limite || quente.ContainsKey(f.FullName))) continue; }
                     // Tamanho do diretório pode estar atrasado em arquivo aberto; nos recentes, pergunta ao arquivo
@@ -109,8 +130,15 @@ namespace Pulso
                         else if (mod >= limite && !quente.ContainsKey(f.FullName)) quente[f.FullName] = mod;
                     }
                 }
+                // Sem vigia, arquivo apagado só se nota aqui: a posição dele sai, para o índice salvo não crescer à toa
+                // (o índice confere com File.Exists, que no WSL custaria uma ida à distro por arquivo)
+                if (vistos != null)
+                    lock (trava)
+                        foreach (var k in new List<string>(posicao.Keys))
+                            if (!vistos.Contains(k)) { posicao.Remove(k); quente.Remove(k); }
             }
             catch (Exception e) { Log.Erro("varrer " + raiz, e); }
+            if (primeira) Interlocked.Exchange(ref recuperar, 1); // depois de marcar tudo: o Conferir seguinte lê o atrasado
         }
 
         static long TamanhoReal(string arq, long padrao)
@@ -130,6 +158,7 @@ namespace Pulso
             if (!ativo || Interlocked.Exchange(ref conferindo, 1) == 1) return;
             try
             {
+                bool avisar = Interlocked.Exchange(ref recuperar, 0) == 1; // antes de pegar a lista, que já tem o atrasado
                 List<string> lista;
                 lock (trava)
                 {
@@ -143,11 +172,17 @@ namespace Pulso
                     }
                     foreach (var f in frios) quente.Remove(f);
                 }
-                foreach (var arq in lista) LerNovo(arq);
+                if (lista.Count > 0 && PodeLer) foreach (var arq in lista) LerNovo(arq);
                 if (!EstaEmDia)
                 {
                     EstaEmDia = true;
                     var h = EmDia;
+                    if (h != null) h();
+                    LiberarMemoria();
+                }
+                else if (avisar)
+                {
+                    var h = Recuperou;
                     if (h != null) h();
                     LiberarMemoria();
                 }
@@ -209,8 +244,9 @@ namespace Pulso
                     }
                 }
             }
-            catch (FileNotFoundException) { lock (trava) { quente.Remove(arq); posicao.Remove(arq); } }
-            catch (DirectoryNotFoundException) { lock (trava) { quente.Remove(arq); posicao.Remove(arq); } }
+            // No WSL o erro pode ser só a distro desligando: a posição fica, e a varredura tira a de arquivo que sumiu mesmo
+            catch (FileNotFoundException) { lock (trava) { quente.Remove(arq); if (!SemVigia) posicao.Remove(arq); } }
+            catch (DirectoryNotFoundException) { lock (trava) { quente.Remove(arq); if (!SemVigia) posicao.Remove(arq); } }
             catch (IOException) { }
         }
 

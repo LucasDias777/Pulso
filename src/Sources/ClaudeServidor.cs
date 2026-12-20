@@ -63,12 +63,14 @@ namespace Pulso
             relogio = new Timer(delegate { Tique(); }, null, 1500, 5000);
             try
             {
-                if (Directory.Exists(Caminhos.ClaudeDir))
+                // Vigia só o Claude Code do Windows: o do WSL não manda aviso de arquivo para cá, e cada consulta já confere a
+                // conta antes (ConsultarAgora)
+                if (Directory.Exists(ClaudeLocal.DirWindows))
                 {
                     // Credencial nova: o Claude Code renovou o token (boa hora para uma leitura, se a última foi bloqueada
                     // por token vencido) ou entrou outra conta, que ele anota no .claude.json uns segundos depois (4 s
                     // medidos). Até conferir a conta, nenhuma leitura, para o % da nova não cair sobre o da anterior
-                    vigiaCredencial = new FileSystemWatcher(Caminhos.ClaudeDir, ".credentials.json");
+                    vigiaCredencial = new FileSystemWatcher(ClaudeLocal.DirWindows, ".credentials.json");
                     vigiaCredencial.NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size;
                     FileSystemEventHandler h = delegate
                     {
@@ -80,10 +82,10 @@ namespace Pulso
                     vigiaCredencial.Created += h;
                     vigiaCredencial.EnableRaisingEvents = true;
                 }
-                string pasta = Path.GetDirectoryName(Caminhos.ClaudeConta);
+                string pasta = Path.GetDirectoryName(ClaudeLocal.ContaWindows);
                 if (Directory.Exists(pasta))
                 {
-                    vigiaConta = new FileSystemWatcher(pasta, Path.GetFileName(Caminhos.ClaudeConta));
+                    vigiaConta = new FileSystemWatcher(pasta, Path.GetFileName(ClaudeLocal.ContaWindows));
                     vigiaConta.NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size;
                     vigiaConta.Changed += delegate { conferir.Change(3000, Timeout.Infinite); };
                     vigiaConta.Created += delegate { conferir.Change(3000, Timeout.Infinite); };
@@ -98,6 +100,7 @@ namespace Pulso
         // da que saiu. Sem isso o Pulso seguia com o % da anterior até a espera acabar (até 1 h depois de um 429)
         void ConferirConta()
         {
+            if (!ClaudeLocal.Acessivel) return; // WSL desligado: a conta é conferida quando ele ligar, antes da consulta
             string plano;
             string conta = LerConta(out plano);
             if (conta == null || !EstadoSalvo.TrocarConta(conta, plano)) return;
@@ -171,8 +174,20 @@ namespace Pulso
                 if (proxima < minimo) proxima = minimo;
                 devida = agora >= proxima;
             }
-            if (devida) Consultar();
-            else Estado.Lido("claude");
+            if (!devida) { Estado.Lido("claude"); return; }
+            // Windows ou WSL: a credencial do Claude Code usado por último. O do WSL só com a distro ligada; até lá fica a
+            // última leitura (abrir o caminho ligaria a distro)
+            ClaudeLocal.EscolherPrincipal();
+            if (!ClaudeLocal.Acessivel)
+            {
+                string nota = "Claude Code do WSL ({0}) desligado; mostrando a última leitura".T(ClaudeLocal.Distro);
+                bool mudou;
+                lock (Estado.Trava) { mudou = Estado.Claude.Nota != nota; if (mudou) Estado.Claude.Nota = nota; }
+                if (mudou) Estado.Avisar();
+                Estado.Lido("claude");
+                return;
+            }
+            Consultar();
         }
 
         void Consultar()
