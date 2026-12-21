@@ -1,4 +1,4 @@
-# pulso-atalho: 3
+# pulso-atalho: 4
 <#
   claude-credito: roda o Claude Code em modo nao interativo (claude -p) pagando com os creditos
   de API da conta (a chave), e nao com o limite da assinatura.
@@ -16,7 +16,7 @@
     claude-credito -Arquivo .\pedido.md -Custo                        (pedido longo num arquivo)
     claude-credito -Modelos            (modelos que a chave pode usar, lidos da API)
     claude-credito -Padrao             (mostra o padrao salvo)
-    claude-credito -SalvarPadrao -Modelo claude-opus-5-5 -Esforco high -Teto 5
+    claude-credito -SalvarPadrao -Modelo claude-opus-5-6 -Esforco high -Teto 5
     claude-credito -Total              (soma do que ja gastou no ciclo)
 
   Esforco: low, medium, high, xhigh ou max. Sem -Esforco vale o padrao salvo; sem padrao, o do
@@ -101,13 +101,13 @@ function Ler-Padrao {
 # --- Padrao -------------------------------------------------------------------------------
 if ($LimparPadrao) {
   Remove-Item $arquivoDoPadrao -ErrorAction SilentlyContinue
-  Write-Host 'Padrao apagado: volta a valer claude-sonnet-5-5, esforco do modelo e teto de US$ 5.'
+  Write-Host 'Padrao apagado: volta a valer claude-sonnet-5-6, esforco do modelo e teto de US$ 5.'
   return
 }
 $salvo = Ler-Padrao
 if ($SalvarPadrao) {
   $novo = [ordered]@{
-    modelo  = if ($Modelo) { $Modelo } elseif ($salvo) { $salvo.modelo } else { 'claude-sonnet-5-5' }
+    modelo  = if ($Modelo) { $Modelo } elseif ($salvo) { $salvo.modelo } else { 'claude-sonnet-5-6' }
     esforco = if ($Esforco) { $Esforco } elseif ($salvo) { $salvo.esforco } else { '' }
     teto    = if ($PSBoundParameters.ContainsKey('Teto')) { $Teto } elseif ($salvo) { [double]$salvo.teto } else { 5 }
   }
@@ -119,7 +119,7 @@ if ($SalvarPadrao) {
 }
 if ($Padrao) {
   if ($salvo) { Write-Host ('Padrao salvo: {0} | esforco {1} | teto US$ {2}' -f $salvo.modelo, $(if ($salvo.esforco) { $salvo.esforco } else { 'o do modelo' }), $salvo.teto) }
-  else { Write-Host 'Nenhum padrao salvo: vale claude-sonnet-5-5, esforco do modelo e teto de US$ 5.' }
+  else { Write-Host 'Nenhum padrao salvo: vale claude-sonnet-5-6, esforco do modelo e teto de US$ 5.' }
   return
 }
 
@@ -213,7 +213,7 @@ if ($Arquivo) {
 if (-not $Pedido) { throw 'Escreva o pedido entre aspas: claude-credito "sua pergunta"' }
 
 # Modelo, esforco e teto: o desta vez, senao o padrao salvo, senao o de fabrica.
-if (-not $Modelo) { $Modelo = if ($salvo -and $salvo.modelo) { $salvo.modelo } else { 'claude-sonnet-5-5' } }
+if (-not $Modelo) { $Modelo = if ($salvo -and $salvo.modelo) { $salvo.modelo } else { 'claude-sonnet-5-6' } }
 if (-not $Esforco -and $salvo -and $salvo.esforco) { $Esforco = $salvo.esforco }
 if (-not $PSBoundParameters.ContainsKey('Teto')) { $Teto = if ($salvo) { [double]$salvo.teto } else { 5 } }
 

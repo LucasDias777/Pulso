@@ -362,18 +362,19 @@ namespace Pulso
             };
         }
 
-        // US$ por milhão de tokens: entrada, saída, leitura de cache (página de preços da Anthropic, 22/11/2026). A gravação
-        // de cache sai da entrada (1,25x em 5 min, 2x em 1 h). prompt: tokens de entrada do pedido, para a faixa do Haiku 5.5
+        // US$ por milhão de tokens: entrada, saída, leitura de cache (página de preços da Anthropic, 21/12/2026: os 5.6
+        // custam o mesmo que os 5.5). A gravação de cache sai da entrada (1,25x em 5 min, 2x em 1 h). prompt: tokens de
+        // entrada do pedido, para a faixa do Haiku 5.5
         static void Precos(string m, double prompt, out double entrada, out double saida, out double leitura)
         {
             m = m.ToLowerInvariant();
             if (m.Contains("fable-5-1") || m.Contains("mythos-5-1")) { entrada = 10; saida = 50; leitura = 0.25; }
             else if (m.EndsWith("fable-5") || m.EndsWith("mythos-5")) { entrada = 10; saida = 50; leitura = 1; }
             else if (m.Contains("fable") || m.Contains("mythos")) { entrada = 8; saida = 40; leitura = 0.20; }   // 5.2 e as seguintes
-            else if (m.Contains("opus-5-5")) { entrada = 4; saida = 20; leitura = 0.20; }
+            else if (m.Contains("opus-5-5") || m.Contains("opus-5-6")) { entrada = 4; saida = 20; leitura = 0.20; }
             else if (m.Contains("opus-4-1") || m.Contains("opus-4-2025") || m.Contains("opus-4-0") || m == "claude-opus-4") { entrada = 15; saida = 75; leitura = 1.5; }
             else if (m.Contains("opus")) { entrada = 5; saida = 25; leitura = 0.5; }
-            else if (m.Contains("sonnet-5-5")) { entrada = 2; saida = 10; leitura = 0.10; }
+            else if (m.Contains("sonnet-5-5") || m.Contains("sonnet-5-6")) { entrada = 2; saida = 10; leitura = 0.10; }
             else if (m.Contains("sonnet-5")) { entrada = 2; saida = 10; leitura = 0.20; }
             else if (m.Contains("sonnet")) { entrada = 3; saida = 15; leitura = 0.30; }
             // Haiku 5.5: o pedido com mais de 100 mil tokens de prompt paga o preço maior por inteiro
