@@ -122,10 +122,9 @@ namespace Pulso
                 else centros[i] = new PointF(corpo.Left + ao, estilo == Estilo.Vidro ? corpo.Top + 43 * s : meioY);
             }
 
-            // O botão fica no fim da peça, 8 além dela; perto do canto da tela, onde ele não caberia, passa para o começo
-            float longe = 31.3f * s, precisa = longe + (Config.Atual.Arrastavel ? 43.2f + 15 : 24) * s;
-            float sobra = Vertical ? area.Bottom - corpo.Bottom : area.Right - corpo.Right, antes = Vertical ? corpo.Top - area.Top : corpo.Left - area.Left;
-            ladoBotao = sobra < precisa && antes > sobra ? -1 : 1;
+            // O botão fica 8 além da peça
+            float longe = 31.3f * s;
+            ladoBotao = LadoDoBotao(longe);
             float dentro = Vertical ? meioX : meioY, ponta = (Vertical ? corpo.Height : corpo.Width) / 2 + longe;
             if (estilo == Estilo.Orbita)
             {

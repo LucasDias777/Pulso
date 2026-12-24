@@ -276,12 +276,27 @@ namespace Pulso
                 corpo = new RectangleF(cx - comp / 2, y, comp, esp);
             }
             if (estilo != Estilo.Capsula) { ColocarEstilo(m); return; }
-            ladoBotao = 1;
+            ladoBotao = LadoDoBotao(R);
             centros = new PointF[slots.Count];
             for (int i = 0; i < slots.Count; i++)
                 centros[i] = Vertical ? new PointF(corpo.Left + esp / 2, corpo.Top + (18 + 22 + i * 84) * s) : new PointF(corpo.Left + (18 + 22 + i * 58) * s, corpo.Top + (12 + 22) * s);
-            if (Vertical) orbe = new PointF(borda == Borda.Direita ? area.Right - R : area.Left + R, corpo.Bottom + R);
-            else orbe = new PointF(corpo.Right + R, borda == Borda.Cima ? area.Top + R : area.Bottom - R);
+            orbe = Orelha(ladoBotao);
+        }
+
+        // O centro da orelha do fim (1) ou do começo (-1) da pílula
+        PointF Orelha(int lado)
+        {
+            if (Vertical) return new PointF(borda == Borda.Direita ? area.Right - R : area.Left + R, lado > 0 ? corpo.Bottom + R : corpo.Top - R);
+            return new PointF(lado > 0 ? corpo.Right + R : corpo.Left - R, borda == Borda.Cima ? area.Top + R : area.Bottom - R);
+        }
+
+        // O botão (e os pontinhos) fica no fim da peça, com o centro a esta distância dela; encostada no canto da tela, onde
+        // ele sairia pela metade, passa para o começo
+        int LadoDoBotao(float longe)
+        {
+            float precisa = longe + (Config.Atual.Arrastavel ? 43.2f + 15 : 24) * s;
+            float sobra = Vertical ? area.Bottom - corpo.Bottom : area.Right - corpo.Right, antes = Vertical ? corpo.Top - area.Top : corpo.Left - area.Left;
+            return sobra < precisa && antes > sobra ? -1 : 1;
         }
 
         // Pílula com as "orelhas" côncavas encostadas na borda da tela. fechar=false omite o trecho sobre a borda (para o contorno).
@@ -723,31 +738,27 @@ namespace Pulso
         void DesenharOrbe(Graphics g, Paleta pal)
         {
             if (dentro && Config.Atual.Arrastavel) DesenharGrip(g, pal, 1);
-            // A orelha do começo leva o mesmo quarto de arco, espelhado
-            float iniComeco;
-            switch (borda)
-            {
-                case Borda.Direita: iniComeco = 0; break;
-                case Borda.Esquerda: iniComeco = 90; break;
-                case Borda.Cima: iniComeco = 270; break;
-                default: iniComeco = 0; break;
-            }
-            ArcoNaOrelha(g, pal, Vertical ? new PointF(orbe.X, corpo.Top - R) : new PointF(corpo.Left - R, orbe.Y), iniComeco);
+            // A orelha sem o botão leva o mesmo quarto de arco, espelhado
+            ArcoNaOrelha(g, pal, Orelha(-ladoBotao), IniDoArco(-ladoBotao));
             if (sobreOrbe)
             {
                 DesenharBotao(g, pal, 1);
                 return;
             }
             // Em repouso: um quarto de arco abraçando a orelha, indicando que ali há algo
-            float ini;
+            ArcoNaOrelha(g, pal, orbe, IniDoArco(ladoBotao));
+        }
+
+        // Onde começa o quarto de arco de cada orelha, a do fim (1) e a do começo (-1)
+        float IniDoArco(int lado)
+        {
             switch (borda)
             {
-                case Borda.Direita: ini = 270; break;
-                case Borda.Esquerda: ini = 180; break;
-                case Borda.Cima: ini = 180; break;
-                default: ini = 90; break;
+                case Borda.Direita: return lado > 0 ? 270 : 0;
+                case Borda.Esquerda: return lado > 0 ? 180 : 90;
+                case Borda.Cima: return lado > 0 ? 180 : 270;
+                default: return lado > 0 ? 90 : 0;
             }
-            ArcoNaOrelha(g, pal, orbe, ini);
         }
 
         // O botão de configurações, igual nos quatro estilos
