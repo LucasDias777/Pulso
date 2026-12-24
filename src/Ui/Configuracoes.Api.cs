@@ -120,14 +120,9 @@ namespace Pulso
             }
 
             string legenda = "Tarefas feitas pelo atalho claude-credito neste computador; o que foi feito em outro computador não entra. O saldo de verdade fica no Console da Anthropic.".T();
-            if (tarefas.Count == 0)
-            {
-                blocos.Add(B(null, L(legenda)));
-                return blocos;
-            }
-            // Exportar como nas outras abas: a planilha com uma linha por tarefa; no navegador, os mesmos blocos e, se a
-            // lista daqui parou nas 12 mais recentes, todas as tarefas recolhidas no fim (pedido do dono, 10/12/2026: "os
-            // três relatórios com as mesmas funções de exportar")
+            // Exportar como nas outras abas, também sem tarefas no período: a planilha com uma linha por tarefa; no
+            // navegador, os mesmos blocos e, se a lista daqui parou nas 12 mais recentes, todas as tarefas recolhidas no fim
+            // (pedido do dono, 10/12/2026: "os três relatórios com as mesmas funções de exportar")
             var desenhados = blocos.ToList();
             string titulo = Relatorio.Titulo(relPeriodo, de, ate, int.MinValue);
             string arquivo = "api" + Relatorio.NomeArquivo(relPeriodo, de).Substring("consumo".Length);

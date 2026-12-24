@@ -31,7 +31,7 @@
 <p>
   <img alt="Windows 10 e 11" src="https://img.shields.io/badge/Windows-10_|_11-0078D4?style=for-the-badge" />
   <img alt=".NET Framework 4.8" src="https://img.shields.io/badge/.NET_Framework-4.8-512BD4?style=for-the-badge" />
-  <img alt="Versão 1.7.4" src="https://img.shields.io/badge/Vers%C3%A3o-1.7.4-00c46a?style=for-the-badge" />
+  <img alt="Versão 1.7.5" src="https://img.shields.io/badge/Vers%C3%A3o-1.7.5-00c46a?style=for-the-badge" />
 </p>
 
 <br/>
@@ -77,13 +77,14 @@
 | **Relatórios** | Tokens e custo do dia, da semana ou do mês por provedor, modelo e projeto, guardados por 13 meses e exportados em CSV ou numa página A4 para PDF |
 | **Avisos** | Cartão com som quando um limite renova ou chega a 80%, 95% e 100%, quando uma sessão termina ou espera você e quando sai versão nova |
 | **Limites de uso** | O Claude Code e o Codex param sozinhos quando a sessão de 5 horas ou a semana chega no % que você escolher, em todas as pastas ou só em algumas; a bandeja libera por 1 hora numa emergência |
+| **Quatro estilos** | Cápsula (um anel por provedor), Vidro (medidores com o número no meio), Órbita (meio disco com uma fatia por provedor) e Placar (o número numa lâmina que vira), todos com as mesmas cores e opções |
 | **Exibição** | Sempre aberta, recolhida ou só na bandeja, em qualquer borda e monitor; some em tela cheia, e `Win + Y` mostra ou oculta |
 | **Três idiomas** | Português, inglês e espanhol |
 
 <div align="center">
-  <img src="docs/imagens/notch.png" alt="Cápsula na borda direita" width="150" />
+  <img src="docs/imagens/estilos.png" alt="Os quatro estilos: Cápsula, Vidro, Órbita e Placar" width="620" />
   <br/>
-  <sub>A cápsula em repouso: um anel por provedor, com os arcos nas duas orelhas</sub>
+  <sub>Os quatro estilos na borda direita: Cápsula, Vidro, Órbita e Placar</sub>
 </div>
 
 ## Provedores suportados
@@ -154,7 +155,7 @@ Medido com o Pulso aberto, o Claude trabalhando e o indicador de atividade anima
 |---|---|
 | Memória em uso | ~60 MB (40 a 50 MB próprios) |
 | CPU | ~0,5% |
-| Programa no disco | 746 KB |
+| Programa no disco | 790 KB |
 | Dados salvos | ~0,8 MB |
 
 ## Instalação
@@ -186,7 +187,7 @@ Abrem pela engrenagem na orelha de baixo da cápsula, pelo botão direito nela o
 | Aba | O que dá para ajustar |
 |---|---|
 | **Contas** | Quais provedores têm anel, a estimativa do Claude, a barra de status do Claude Code e os créditos de API |
-| **Aparência** | Exibição, tamanho, tema, borda, monitor e as cores dos limites |
+| **Aparência** | Estilo, exibição, tamanho, tema, borda, monitor e as cores dos limites |
 | **Geral** | Idioma, início com o Windows, atalho global, avisos, atualizações e desinstalar |
 | **Limites** | As regras de parada do Claude Code e do Codex, por pasta, com o % da sessão e da semana |
 | **Relatórios** | Visão geral, Gráficos e API, com o botão **Exportar** |

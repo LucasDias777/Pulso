@@ -814,6 +814,72 @@ namespace Pulso
             }
         }
 
+        // Os desenhos da cápsula lado a lado, cada um numa amostra com o tema e as cores de agora. A amostra é desenhada pela
+        // própria cápsula (NotchJanela.Miniatura) e guardada até algo da Aparência mudar
+        class EscolhaDeEstilo : Linha
+        {
+            public static readonly string[] Nomes = { "Cápsula", "Vidro", "Órbita", "Placar" };
+            static readonly Dictionary<string, Bitmap> amostras = new Dictionary<string, Bitmap>();
+            const float Pad = 12, Vao = 10, AltAmostra = 124, Raio = 9;
+            public override float Altura(Configuracoes j, float w) { return j.E(Pad + AltAmostra + 8) + j.ctl.Linha + j.E(Pad - 2); }
+            public override void Desenhar(Configuracoes j, Graphics g, float x, float y, float w, float h)
+            {
+                var cfg = Config.Atual;
+                float larg = (w - j.E(2 * Pad) - (Nomes.Length - 1) * j.E(Vao)) / Nomes.Length, alt = j.E(AltAmostra);
+                for (int i = 0; i < Nomes.Length; i++)
+                {
+                    var estilo = (Estilo)i;
+                    bool sel = cfg.Estilo == estilo, sob = j.Sobre("estilo:" + i);
+                    // No pixel inteiro: a amostra é um bitmap com texto
+                    float ax = (float)Math.Round(x + j.E(Pad) + i * (larg + j.E(Vao))), ay = (float)Math.Round(y + j.E(Pad));
+                    var r = new RectangleF(ax, ay, (float)Math.Round(larg), (float)Math.Round(alt));
+                    Amostra(j, g, estilo, r);
+                    if (sel || sob)
+                    {
+                        float esp = Math.Max(1, j.E(sel ? 2 : 1));
+                        j.Contornar(g, RectangleF.Inflate(r, -esp / 2, -esp / 2), j.E(Raio) - esp / 2, sel ? j.c.Accent : Sobre(j.c.Text2, j.c.Group), esp);
+                    }
+                    // A bolinha de opção e o nome
+                    float ty = r.Bottom + j.E(8), d = j.E(14), by = ty + (j.ctl.Linha - d) / 2;
+                    if (sel)
+                    {
+                        using (var b = new SolidBrush(j.c.Accent)) g.FillEllipse(b, ax, by, d, d);
+                        using (var b = new SolidBrush(j.c.OnAccent)) g.FillEllipse(b, ax + j.E(4), by + j.E(4), d - j.E(8), d - j.E(8));
+                    }
+                    else using (var pen = new Pen(Sobre(j.c.Text2, j.c.Group), Math.Max(1, j.E(1)))) g.DrawEllipse(pen, ax + 0.5f, by + 0.5f, d - 1, d - 1);
+                    Tx.Linha(g, j.ctl, Nomes[i].T(), j.c.Text, j.c.Group, ax + d + j.E(7), ty, Tx.Alinhar.Esquerda, r.Width - d - j.E(7));
+                    if (!sel) j.Registrar(new RectangleF(r.X, r.Y, r.Width, ty + j.ctl.Linha - r.Y), "estilo:" + i, delegate { cfg.Estilo = estilo; j.Salvou(); }, true);
+                }
+            }
+
+            static void Amostra(Configuracoes j, Graphics g, Estilo e, RectangleF r)
+            {
+                var cfg = Config.Atual;
+                bool escuro = Paleta.Atual == Paleta.Escura;
+                using (var p = Arred(r, j.E(Raio)))
+                using (var b = new LinearGradientBrush(new PointF(r.X, r.Y - 1), new PointF(r.X + r.Width * 0.35f, r.Bottom + 1),
+                    escuro ? Paleta.Hex("#34506e") : Paleta.Hex("#9db9d6"), escuro ? Paleta.Hex("#5b7da0") : Paleta.Hex("#c9d9ea")) { WrapMode = WrapMode.TileFlipXY })
+                    g.FillPath(b, p);
+                string chave = e + "|" + r.Width + "x" + r.Height + "|" + j.k + "|" + escuro + "|" + cfg.AnelSemanal + cfg.AnelTracejado + "|" + cfg.CorGradual + cfg.LimiteAtencao + "|" + cfg.LimiteCritico + "|" + DWrite.Assinatura;
+                Bitmap bmp;
+                if (!amostras.TryGetValue(chave, out bmp))
+                {
+                    if (amostras.Count >= 16) { foreach (var v in amostras.Values) v.Dispose(); amostras.Clear(); }
+                    amostras[chave] = bmp = NotchJanela.Miniatura(e, (int)r.Width, (int)r.Height, j.E(0.46f));
+                }
+                // O lado preso à borda acompanha o canto arredondado da amostra
+                using (var p = Arred(r, j.E(Raio)))
+                using (var tinta = new TextureBrush(bmp, WrapMode.Clamp))
+                {
+                    var pom = g.PixelOffsetMode;
+                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    tinta.TranslateTransform(r.X, r.Y);
+                    g.FillPath(tinta, p);
+                    g.PixelOffsetMode = pom;
+                }
+            }
+        }
+
         class Botao : Ctl
         {
             public string Texto; public Action Clique; public bool Desativado;
@@ -1113,6 +1179,13 @@ namespace Pulso
                 "Um anel por provedor, mostrando o limite principal. A cota semanal permanece no cartão ao passar o cursor.".T(),
                 "Um anel mais fino para o limite semanal, desenhado dentro do principal. Ele compartilha o espaço com o indicador de atividade.".T(),
                 "Um anel mais fino para o limite semanal, desenhado ao redor do principal, no espaço entre o anel e a borda da cápsula.".T() };
+            // Nos outros estilos o semanal é uma linha ao lado do medidor, e o botão não fica escondido numa orelha
+            bool capsula = cfg.Estilo == Estilo.Capsula;
+            string foraOuDentro = cfg.Estilo == Estilo.Placar
+                ? (cfg.AnelSemanal == AnelSemanal.Dentro ? "Uma linha fina para o limite semanal, no pé da lâmina." : "Uma linha fina para o limite semanal, embaixo da barra.")
+                : (cfg.AnelSemanal == AnelSemanal.Dentro ? "Uma linha fina para o limite semanal, por dentro do medidor." : "Uma linha fina para o limite semanal, por fora do medidor.");
+            string capSemanal = capsula ? capAnel[(int)cfg.AnelSemanal]
+                : cfg.AnelSemanal == AnelSemanal.Desligado ? "Um medidor por provedor, mostrando o limite principal. A cota semanal permanece no cartão ao passar o cursor.".T() : foraOuDentro.T();
             // Ordem das bordas: Esquerda, Direita, Superior, Inferior
             var bordas = new[] { Borda.Esquerda, Borda.Direita, Borda.Cima, Borda.Baixo };
             var linhasNotch = new List<Linha>
@@ -1125,9 +1198,9 @@ namespace Pulso
                 D(capTam[tam]),
                 I("Tema".T(), NovoSeg("tema", new[] { "Do sistema".T(), "Clara".T(), "Escura".T() }, tema, i => cfg.Tema = new[] { Tema.Sistema, Tema.Claro, Tema.Escuro }[i])),
                 D(capTema[tema]),
-                I("Anel semanal".T(), NovoSeg("anel", new[] { "Desativado".T(), "Dentro".T(), "Fora".T() }, (int)cfg.AnelSemanal, i => cfg.AnelSemanal = (AnelSemanal)i)),
-                D(capAnel[(int)cfg.AnelSemanal]),
-                cfg.AnelSemanal != AnelSemanal.Desligado ? I("Anel semanal tracejado".T(), NovaChave("tracejado", cfg.AnelTracejado, v => cfg.AnelTracejado = v)) : null,
+                I((capsula ? "Anel semanal" : "Limite semanal").T(), NovoSeg("anel", new[] { "Desativado".T(), "Dentro".T(), "Fora".T() }, (int)cfg.AnelSemanal, i => cfg.AnelSemanal = (AnelSemanal)i)),
+                D(capSemanal),
+                cfg.AnelSemanal != AnelSemanal.Desligado ? I((capsula ? "Anel semanal tracejado" : "Limite semanal tracejado").T(), NovaChave("tracejado", cfg.AnelTracejado, v => cfg.AnelTracejado = v)) : null,
                 I("Ritmo do dia no Claude".T(), NovaChave("ritmodia", cfg.RitmoDiario, v => cfg.RitmoDiario = v)),
                 D("O anel do Claude passa a mostrar o uso da semana contra a parte liberada até hoje: 1/7 da cota por dia, contado a partir da abertura da semana. Gastando no ritmo, o anel só chega a 100% no fim de cada dia. A sessão de 5 horas continua no cartão.".T()),
                 I("Consumo por projeto no cartão".T(), NovaChave("projetos", cfg.ProjetosNoCartao, v => cfg.ProjetosNoCartao = v)),
@@ -1149,7 +1222,8 @@ namespace Pulso
             }
             string capArrastar = cfg.Arrastavel
                 ? "Segure Alt e arraste a cápsula, ou arraste a engrenagem ou os pontinhos ao lado dela, para levá-la pelas bordas da tela. Cada borda lembra onde você a deixou. Recentralizar a põe de volta no meio da borda em que está.".T()
-                : "A cápsula fica travada onde você a deixou (no meio da borda, se nunca foi arrastada). Ao passar o cursor na orelha de baixo aparece só a engrenagem das configurações, sem os pontinhos de arrastar.".T();
+                : (capsula ? "A cápsula fica travada onde você a deixou (no meio da borda, se nunca foi arrastada). Ao passar o cursor na orelha de baixo aparece só a engrenagem das configurações, sem os pontinhos de arrastar."
+                    : "A cápsula fica travada onde você a deixou (no meio da borda, se nunca foi arrastada). Ao passar o cursor nela aparece só a engrenagem das configurações, sem os pontinhos de arrastar.").T();
             linhasNotch.Add(I("Arrastável".T(), NovaChave("arrastavel", cfg.Arrastavel, v => cfg.Arrastavel = v), capArrastar));
             if (cfg.Arrastavel)
                 linhasNotch.Add(I("", NovoBotao("recentralizar", "Recentralizar".T(), delegate { cfg.PosicaoNaBorda = 0.5; Salvou(); })));
@@ -1163,6 +1237,7 @@ namespace Pulso
 
             return new List<Bloco>
             {
+                B("Estilo".T(), new EscolhaDeEstilo()),
                 B("Cápsula".T(), linhasNotch.ToArray()),
                 B("Limites de uso".T(),
                     I("Transição de cor".T(), transicao),
@@ -1477,7 +1552,11 @@ namespace Pulso
             }
             if (regs.Count == 0)
             {
-                blocos.Add(B(null, L("Nada registrado neste período.".T()), L(LegendaRelatorios())));
+                // O Exportar fica no lugar mesmo sem nada (pedido do dono, 24/12/2026): a planilha sai só com os nomes das
+                // colunas, e a página diz que não há registro no período
+                var vazio = new List<Bloco> { B(null, L("Nada registrado neste período.".T())) };
+                blocos.AddRange(vazio);
+                blocos.Add(relVista == 1 ? ExportarGraficos(de, ate, vazio, new List<object[]>()) : ExportarVisaoGeral(de, ate, regs, vazio));
                 return blocos;
             }
             if (relVista == 1)
@@ -1547,22 +1626,26 @@ namespace Pulso
             blocos.Add(B("Por modelo".T(), Fatias(regs, r => r.Modelo, Relatorio.NomeModelo, total.Total, false).ToArray()));
             blocos.Add(B("Por projeto".T(), Fatias(regs, r => r.Projeto, Relatorio.NomeProjeto, total.Total, false).ToArray()));
 
-            // No navegador, os mesmos blocos (sem as abas e os filtros) e, recolhidas no fim, as tabelas com cada tipo de token
-            var conteudo = blocos.Skip(2).ToList();
+            blocos.Add(ExportarVisaoGeral(de, ate, regs, blocos.Skip(2).ToList()));
+            return blocos;
+        }
+
+        // No navegador, os mesmos blocos (sem as abas e os filtros) e, recolhidas no fim, as tabelas com cada tipo de token
+        Bloco ExportarVisaoGeral(DateTime de, DateTime ate, List<Relatorio.Registro> regs, List<Bloco> conteudo)
+        {
             string nome = Relatorio.NomeArquivo(relPeriodo, de) + (relProvedor != null ? "-" + relProvedor : "");
             string tipo = "Consumo".T() + " · " + "Visão geral".T(), titulo = Relatorio.Titulo(relPeriodo, de, ate, int.MinValue);
             string provedores = relProvedor != null ? Relatorio.NomeProvedor(relProvedor) : "Todos os provedores".T();
-            blocos.Add(BA("Exportar".T(), LegendaRelatorios(), new Exportacao
+            return BA("Exportar".T(), LegendaRelatorios(), new Exportacao
             {
                 Id = "rel-exp",
                 Csv = delegate { SalvarCsv(nome, () => Relatorio.Csv(regs)); },
                 Html = delegate
                 {
-                    AbrirHtml(nome, () => PaginaDosBlocos(tipo, titulo, provedores, conteudo,
+                    AbrirHtml(nome, () => PaginaDosBlocos(tipo, titulo, provedores, conteudo, regs.Count == 0 ? null :
                         Apendice("Todos os números".T(), Relatorio.Tabelas(regs, false) + "<p class=\"legenda\">" + Relatorio.E(Relatorio.NotaDosTokens) + "</p>"), LegendaRelatorios()));
                 },
-            }));
-            return blocos;
+            });
         }
 
         static string LegendaRelatorios()

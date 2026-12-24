@@ -182,11 +182,12 @@ namespace Pulso
             catch (Exception e) { Log.Erro("DirectWrite indisponível; texto pelo GDI", e); falhou = true; return false; }
         }
 
-        // Família e peso como no CSS (ex.: "Segoe UI Variable Text", 600); cai para "Segoe UI" se não houver
-        public static Fonte Obter(string familia, int peso)
+        // Família e peso como no CSS (ex.: "Segoe UI Variable Text", 600); cai para "Segoe UI" se não houver.
+        // largura: 1 a 9 do DirectWrite (3 = condensada, 4 = semicondensada, 5 = normal)
+        public static Fonte Obter(string familia, int peso, int largura = 5)
         {
             if (!Iniciar()) return null;
-            string chave = familia + "|" + peso;
+            string chave = familia + "|" + peso + "|" + largura;
             Fonte f;
             if (fontes.TryGetValue(chave, out f)) return f;
             try
@@ -196,7 +197,7 @@ namespace Pulso
                 if (!existe) Marshal.ThrowExceptionForHR(colecao.FindFamilyName("Segoe UI", out i, out existe));
                 IDWriteFontFamily fam; IDWriteFont fonte; IDWriteFontFace face;
                 Marshal.ThrowExceptionForHR(colecao.GetFontFamily(i, out fam));
-                Marshal.ThrowExceptionForHR(fam.GetFirstMatchingFont(peso, 5, 0, out fonte)); // largura normal, estilo normal
+                Marshal.ThrowExceptionForHR(fam.GetFirstMatchingFont(peso, largura, 0, out fonte)); // estilo normal
                 Marshal.ThrowExceptionForHR(fonte.CreateFontFace(out face));
                 Marshal.ReleaseComObject(fonte); Marshal.ReleaseComObject(fam);
                 FONT_METRICS m;

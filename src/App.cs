@@ -69,7 +69,9 @@ namespace Pulso
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 Config.Carregar();
-                if (args.Length > 3) Config.Atual.Idioma = args[3]; // --bancada <pasta> <combinações> <pt|en|es>
+                if (args.Length > 3) Config.Atual.Idioma = args[3]; // --bancada <pasta> <combinações> <pt|en|es> [estilo]
+                Estilo es;
+                if (args.Length > 4 && Enum.TryParse(args[4], true, out es)) Config.Atual.Estilo = es;
                 EstadoSalvo.Carregar();
                 lock (Estado.Trava) foreach (var p in Estado.Todos) p.Aguardando = false;   // sem leitores aqui: desenha o que está salvo
                 NotchJanela.Bancada(System.IO.Path.GetFullPath(args[1]), args.Length > 2 ? args[2] : "1x0.8,1x1,1x1.25,1.25x0.8,1.25x1,1.25x1.25,1.5x0.8,1.5x1,1.5x1.25");

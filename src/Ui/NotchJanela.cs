@@ -12,7 +12,7 @@ namespace Pulso
     // O notch: janela em camadas com alfa por pixel, desenhada com GDI+ (sem navegador embutido).
     // Pixels transparentes deixam o clique passar sozinhos — não há vigia de cursor ligando e desligando
     // "click-through". Medidas em unidades lógicas × escala do monitor × tamanho escolhido.
-    class NotchJanela : Form
+    partial class NotchJanela : Form
     {
         public event Action<string> PedirAtualizacao;
         public event Action AbrirConfig;
@@ -91,12 +91,14 @@ namespace Pulso
                 esconderCartao.Stop();
                 if (pressionado) return;
                 dentro = false; slotCartao = -1; sobreOrbe = false;
+                trocaDepois.Stop();
                 if (Config.Atual.Mostrar == Mostrar.AoPassar) recolherTimer.Start();
                 Renderizar();
             };
             recolherTimer.Tick += delegate { recolherTimer.Stop(); if (!dentro && !pressionado) Animar(false); };
             vigia.Tick += delegate { Vigiar(); };
             amostra.Tick += delegate { AmostrarFundo(); };
+            trocaDepois.Tick += delegate { TrocarAgora(); };
             Estado.Mudou += Renderizar;
         }
 
@@ -242,36 +244,44 @@ namespace Pulso
             if (Math.Abs(novaEscala - s) > 0.001f || Math.Abs(novaCartao - sCartao) > 0.001f) { foreach (var f in fontes.Values) f.Dispose(); fontes.Clear(); }
             s = novaEscala;
             sCartao = novaCartao;
+            sRec = esc * Math.Max(0.95f, tam);
             borda = cfg.Borda;
+            estilo = cfg.Estilo;
             slots = SlotsDesejados();
-            int n = Math.Max(1, slots.Count);
-            R = 38.7f * s;
-            float frac = (float)cfg.PosicaoNaBorda;
-            if (Vertical)
-            {
-                float esp = 70 * s, comp = (36 + n * 70 + (n - 1) * 14 + 2) * s;
-                float min = area.Top + R + comp / 2, max = area.Bottom - R - comp / 2;
-                float cy = max > min ? min + (max - min) * frac : (area.Top + area.Bottom) / 2f;
-                float x = borda == Borda.Direita ? area.Right - esp : area.Left;
-                corpo = new RectangleF(x, cy - comp / 2, esp, comp);
-                centros = new PointF[slots.Count];
-                for (int i = 0; i < slots.Count; i++) centros[i] = new PointF(corpo.Left + esp / 2, corpo.Top + (18 + 22 + i * 84) * s);
-                orbe = new PointF(borda == Borda.Direita ? area.Right - R : area.Left + R, corpo.Bottom + R);
-            }
-            else
-            {
-                float esp = 95 * s, comp = (36 + n * 44 + (n - 1) * 14 + 2) * s;
-                float min = area.Left + R + comp / 2, max = area.Right - R - comp / 2;
-                float cx = max > min ? min + (max - min) * frac : (area.Left + area.Right) / 2f;
-                float y = borda == Borda.Cima ? area.Top : area.Bottom - esp;
-                corpo = new RectangleF(cx - comp / 2, y, comp, esp);
-                centros = new PointF[slots.Count];
-                for (int i = 0; i < slots.Count; i++) centros[i] = new PointF(corpo.Left + (18 + 22 + i * 58) * s, corpo.Top + (12 + 22) * s);
-                orbe = new PointF(corpo.Right + R, borda == Borda.Cima ? area.Top + R : area.Bottom - R);
-            }
+            Montar((float)cfg.PosicaoNaBorda);
             if (cfg.Mostrar != Mostrar.AoPassar) { expandido = true; expansao = 1; }
             else if (!dentro) { expandido = false; expansao = 0; }
             Renderizar();
+        }
+
+        // Onde ficam o corpo, os centros dos provedores e o botão, com a escala, a borda, o estilo e os provedores de agora
+        void Montar(float frac)
+        {
+            int n = Math.Max(1, slots.Count);
+            var m = Medir(estilo, Vertical, n, s);
+            float esp = m.Prof, comp = m.Comp;
+            R = estilo == Estilo.Capsula ? 38.7f * s : 0;   // as orelhas são só da Cápsula
+            if (Vertical)
+            {
+                float min = area.Top + m.Margem + comp / 2, max = area.Bottom - m.Margem - comp / 2;
+                float cy = max > min ? min + (max - min) * frac : (area.Top + area.Bottom) / 2f;
+                float x = borda == Borda.Direita ? area.Right - m.Folga - esp : area.Left + m.Folga;
+                corpo = new RectangleF(x, cy - comp / 2, esp, comp);
+            }
+            else
+            {
+                float min = area.Left + m.Margem + comp / 2, max = area.Right - m.Margem - comp / 2;
+                float cx = max > min ? min + (max - min) * frac : (area.Left + area.Right) / 2f;
+                float y = borda == Borda.Cima ? area.Top + m.Folga : area.Bottom - m.Folga - esp;
+                corpo = new RectangleF(cx - comp / 2, y, comp, esp);
+            }
+            if (estilo != Estilo.Capsula) { ColocarEstilo(m); return; }
+            ladoBotao = 1;
+            centros = new PointF[slots.Count];
+            for (int i = 0; i < slots.Count; i++)
+                centros[i] = Vertical ? new PointF(corpo.Left + esp / 2, corpo.Top + (18 + 22 + i * 84) * s) : new PointF(corpo.Left + (18 + 22 + i * 58) * s, corpo.Top + (12 + 22) * s);
+            if (Vertical) orbe = new PointF(borda == Borda.Direita ? area.Right - R : area.Left + R, corpo.Bottom + R);
+            else orbe = new PointF(corpo.Right + R, borda == Borda.Cima ? area.Top + R : area.Bottom - R);
         }
 
         // Pílula com as "orelhas" côncavas encostadas na borda da tela. fechar=false omite o trecho sobre a borda (para o contorno).
@@ -332,9 +342,10 @@ namespace Pulso
                             : RectangleF.FromLTRB(b.Left - R, b.Top, b.Right + R, b.Bottom);
         }
 
-        // Pílula recolhida (modo "ao passar o mouse"): 10 × 79, cantos internos de 6
+        // Pílula recolhida (modo "ao passar o mouse"): 10 × 79, cantos internos de 6. Nos outros estilos ela já mostra o nível
         RectangleF Recolhida()
         {
+            if (estilo != Estilo.Capsula) return RecolhidaDoEstilo();
             float esp = 10 * s, comp = 79 * s;
             var c = new PointF(corpo.Left + corpo.Width / 2, corpo.Top + corpo.Height / 2);
             switch (borda)
@@ -367,6 +378,7 @@ namespace Pulso
         public void Capturar(string pasta)
         {
             int slotAntes = slotCartao; bool dentroAntes = dentro; float expAntes = expansao;
+            semTransicao = true;
             try
             {
                 System.IO.Directory.CreateDirectory(pasta);
@@ -381,7 +393,7 @@ namespace Pulso
                 Renderizar(false); sup.Salvar(System.IO.Path.Combine(pasta, "recolhido.png"));
             }
             catch (Exception e) { Log.Erro("captura", e); }
-            finally { slotCartao = slotAntes; dentro = dentroAntes; expansao = expAntes; Renderizar(); }
+            finally { semTransicao = false; slotCartao = slotAntes; dentro = dentroAntes; expansao = expAntes; Renderizar(); }
         }
 
         // Imagens do README (--captura <pasta> <escala>): as mesmas capturas numa escala fixa, com os dados de agora,
@@ -446,6 +458,7 @@ namespace Pulso
             foreach (var id in slots) provs.Add(Ritmo.ComRitmoDiario(Estado.ParaMostrar(id)));
 
             AvancarAnimacao();
+            AvancarTransicoes();
             bool aberto = expansao > 0.001f;
             bool mostrarCartao = aberto && expansao >= 1 && slotCartao >= 0 && slotCartao < provs.Count && !arrastando;
 
@@ -460,6 +473,7 @@ namespace Pulso
             {
                 lim = RectangleF.Union(lim, new RectangleF(orbe.X - 30 * s, orbe.Y - 30 * s, 60 * s, 60 * s));
                 if (cfg.Arrastavel) lim = RectangleF.Union(lim, RetGrip());
+                if (estilo != Estilo.Capsula) lim = AteABorda(lim);
             }
             else lim = RectangleF.Union(lim, Faixa());
             if (mostrarCartao) lim = RectangleF.Union(lim, cartaoRet);
@@ -473,7 +487,7 @@ namespace Pulso
                 g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
                 g.TranslateTransform(-jan.X, -jan.Y);
                 if (aberto) DesenharAberto(g, pal, provs, mostrarCartao);
-                else DesenharRecolhido(g, pal);
+                else DesenharRecolhido(g, pal, provs);
             }
             if (!mostrar || soCaptura) return;
             janela = jan;
@@ -485,7 +499,7 @@ namespace Pulso
         RectangleF Faixa()
         {
             // Faixa invisível que acorda o notch recolhido (14 px para dentro da tela)
-            var r = Recolhida();
+            var r = AteABorda(Recolhida());
             float f = 14 * s;
             switch (borda)
             {
@@ -496,9 +510,16 @@ namespace Pulso
             }
         }
 
-        void DesenharRecolhido(Graphics g, Paleta pal)
+        void DesenharRecolhido(Graphics g, Paleta pal, List<Provedor> provs)
         {
             using (var b = new SolidBrush(Color.FromArgb(1, 0, 0, 0))) g.FillRectangle(b, Faixa());
+            if (estilo != Estilo.Capsula)
+            {
+                // Adaptável: a peça inteira nas cores claras sobre fundo escuro, e nas escuras sobre fundo claro
+                if (Config.Atual.CapsulaAdaptavel && fundoEscuro.HasValue) pal = fundoEscuro.Value ? Paleta.Clara : Paleta.Escura;
+                DesenharPeca(g, pal, provs, 0);
+                return;
+            }
             var r = Recolhida();
             Color cor = pal.Pilula, contorno = pal.BordaRecolhida;
             if (Config.Atual.CapsulaAdaptavel && fundoEscuro.HasValue)
@@ -533,6 +554,13 @@ namespace Pulso
         void DesenharAberto(Graphics g, Paleta pal, List<Provedor> provs, bool mostrarCartao)
         {
             float e = expansao;
+            if (estilo != Estilo.Capsula)
+            {
+                if (dentro && e >= 1) SegurarCursor(g, mostrarCartao);
+                DesenharPeca(g, pal, provs, e);
+                if (mostrarCartao) DesenharCartao(g, pal, provs[slotCartao], centros[slotCartao]);
+                return;
+            }
             RectangleF b = corpo;
             float Re = R;
             if (e < 1)
@@ -590,36 +618,67 @@ namespace Pulso
             }
         }
 
+        // O que o anel de um provedor mostra: o mesmo nos quatro estilos
+        class Leitura
+        {
+            public Janela Principal;
+            public bool Velho, Estimado, Esgotado;     // sem leitura exata há mais de 15 min; com estimativa local; em 100%
+            public bool Mede;                          // tem percentual (nem só contagem, nem sem leitura)
+            public double Valor;                       // 0..1; zero quando não mede
+            public double? Semanal;                    // o limite semanal, com a opção ligada
+            public Atividade Atividade;
+            public string Numero, Sufixo;              // "51" e "%"; sem percentual, só o número ("~12", "—")
+        }
+
+        static Leitura Ler(Provedor p)
+        {
+            var j = p.Principal;
+            var l = new Leitura { Principal = j, Atividade = p.Atividade, Velho = !p.Confirmado.HasValue || (DateTime.UtcNow - p.Confirmado.Value).TotalMinutes > 15 };
+            l.Estimado = j != null && j.Estimado.HasValue && j.Estimado.Value > j.Usado + 0.004;
+            if (l.Estimado) l.Velho = false;
+            l.Esgotado = j != null && j.Atual >= 1;
+            l.Mede = j != null && !j.Contagem.HasValue;
+            l.Valor = l.Mede ? Math.Max(0, j.Atual) : 0;
+            var sem = p.PrimeiraSemanal;
+            if (Config.Atual.AnelSemanal != AnelSemanal.Desligado && sem != null && sem != j) l.Semanal = sem.Atual;
+            if (l.Mede) { l.Numero = Texto.Pct(j.Atual, l.Estimado).TrimEnd('%'); l.Sufixo = "%"; }
+            else l.Numero = j != null ? "~" + j.Contagem.Value : p.Erro != null || p.Janelas.Count > 0 ? "—" : "…";
+            return l;
+        }
+
+        // Animação do clique (atualizar): o anel encolhe e o progresso dá uma volta. enche: de 0 a 1, no mesmo tempo
+        void Clique(string id, out float escala, out float giro, out float enche)
+        {
+            escala = 1; giro = 0; enche = 1;
+            DateTime t0;
+            if (!girando.TryGetValue(id, out t0)) return;
+            double ms = (DateTime.UtcNow - t0).TotalMilliseconds;
+            if (ms > 950) { girando.Remove(id); return; }
+            double volta = 1 - Math.Pow(1 - ms / 950, 3);
+            enche = (float)volta;
+            giro = (float)(360 * volta);
+            escala = ms < 380 ? 0.93f : 0.93f + 0.07f * (float)Math.Min(1, (ms - 380) / 300);
+        }
+
+        // As animações da atividade andam em passos, de propósito
+        static long MsDoDia() { return (long)(DateTime.UtcNow - DateTime.Today.ToUniversalTime()).TotalMilliseconds; }
+        static double Batida(long ms) { double t = (ms % 1100) / (1100 / 6) / 6.0; return 0.25 + 0.75 * Math.Abs(1 - 2 * t); }
+
         void DesenharSlot(Graphics g, Paleta pal, Provedor p, PointF c, float alfa)
         {
             var cfg = Config.Atual;
-            var agora = DateTime.UtcNow;
-            var principal = p.Principal;
-            bool velho = !p.Confirmado.HasValue || (agora - p.Confirmado.Value).TotalMinutes > 15;
-            bool comEstimativa = principal != null && principal.Estimado.HasValue && principal.Estimado.Value > principal.Usado + 0.004;
-            if (comEstimativa) velho = false;
-
-            // Animação do clique (atualizar): anel encolhe e o progresso dá uma volta
-            float escala = 1, giro = 0;
-            DateTime t0;
-            if (girando.TryGetValue(p.Id, out t0))
-            {
-                double ms = (agora - t0).TotalMilliseconds;
-                if (ms > 950) girando.Remove(p.Id);
-                else
-                {
-                    double t = ms / 950;
-                    giro = (float)(360 * (1 - Math.Pow(1 - t, 3)));
-                    escala = ms < 380 ? 0.93f : 0.93f + 0.07f * (float)Math.Min(1, (ms - 380) / 300);
-                }
-            }
+            var l = Ler(p);
+            var principal = l.Principal;
+            bool velho = l.Velho;
+            float escala, giro, enche;
+            Clique(p.Id, out escala, out giro, out enche);
 
             float k = s * 44f / 56f * escala;
             float op = (velho ? 0.55f : 1f) * alfa;
             using (var b = new SolidBrush(Paleta.Alfa(pal.Miolo, alfa))) g.FillEllipse(b, c.X - 22 * k, c.Y - 22 * k, 44 * k, 44 * k);
             using (var pen = new Pen(Paleta.Alfa(pal.Trilho, op), 5 * k)) g.DrawEllipse(pen, c.X - 25 * k, c.Y - 25 * k, 50 * k, 50 * k);
 
-            var at = p.Atividade;
+            var at = l.Atividade;
             bool atividade = at == Atividade.Trabalhando || at == Atividade.Aguardando;
 
             // Anel semanal opcional (dentro ou fora do principal)
@@ -640,7 +699,7 @@ namespace Pulso
             }
 
             // Atividade: arco girando (trabalhando) ou círculo pulsando (aguardando você). Em passos, de propósito.
-            long ms2 = (long)(agora - DateTime.Today.ToUniversalTime()).TotalMilliseconds;
+            long ms2 = MsDoDia();
             float ra = 19 * k;
             if (at == Atividade.Trabalhando)
             {
@@ -650,26 +709,20 @@ namespace Pulso
             }
             else if (at == Atividade.Aguardando)
             {
-                double t = (ms2 % 1100) / (1100 / 6) / 6.0;
-                double pulso = 0.25 + 0.75 * Math.Abs(1 - 2 * t);
-                using (var pen = new Pen(Paleta.Alfa(pal.Atencao, pulso * alfa), 2.5f * k)) g.DrawEllipse(pen, c.X - ra, c.Y - ra, 2 * ra, 2 * ra);
+                using (var pen = new Pen(Paleta.Alfa(pal.Atencao, Batida(ms2) * alfa), 2.5f * k)) g.DrawEllipse(pen, c.X - ra, c.Y - ra, 2 * ra, 2 * ra);
             }
 
-            bool esgotado = principal != null && principal.Atual >= 1;
             using (var icone = Glifos.Caminho(p.Id, c.X, c.Y, 26 * k))
-            using (var b = new SolidBrush(Paleta.Alfa(pal.Tinta2, (esgotado || velho ? 0.55 : 1) * alfa)))
+            using (var b = new SolidBrush(Paleta.Alfa(pal.Tinta2, (l.Esgotado || velho ? 0.55 : 1) * alfa)))
                 g.FillPath(b, icone);
 
-            string txt;
-            if (principal != null) txt = principal.Contagem.HasValue ? "~" + principal.Contagem.Value : Texto.Pct(principal.Atual, comEstimativa);
-            else txt = p.Erro != null || p.Janelas.Count > 0 ? "—" : "…";
             // Segoe UI 15 px, peso 600, dígitos tabulares
-            TextoGdi.Centro(g, txt, Fonte(15, s, false, true), pal.Tinta, pal.Pilula, new PointF(c.X, c.Y + 38 * s), alfa);
+            TextoGdi.Centro(g, l.Numero + l.Sufixo, Fonte(15, s, false, true), pal.Tinta, pal.Pilula, new PointF(c.X, c.Y + 38 * s), alfa);
         }
 
         void DesenharOrbe(Graphics g, Paleta pal)
         {
-            if (dentro && Config.Atual.Arrastavel) DesenharGrip(g, pal);
+            if (dentro && Config.Atual.Arrastavel) DesenharGrip(g, pal, 1);
             // A orelha do começo leva o mesmo quarto de arco, espelhado
             float iniComeco;
             switch (borda)
@@ -682,17 +735,7 @@ namespace Pulso
             ArcoNaOrelha(g, pal, Vertical ? new PointF(orbe.X, corpo.Top - R) : new PointF(corpo.Left - R, orbe.Y), iniComeco);
             if (sobreOrbe)
             {
-                float rd = 23.3f * s;
-                using (var b = new SolidBrush(pal.Pilula)) g.FillEllipse(b, orbe.X - rd, orbe.Y - rd, 2 * rd, 2 * rd);
-                using (var pen = new Pen(pal.Borda, 1 * s)) g.DrawEllipse(pen, orbe.X - rd, orbe.Y - rd, 2 * rd, 2 * rd);
-                // Engrenagem de 21 px no disco de 46,6, cantos arredondados por um traço de 1,4 na mesma cor
-                using (var eng = Engrenagem(orbe, 8.93f * s))
-                using (var b = new SolidBrush(pal.Tinta2))
-                using (var pen = new Pen(pal.Tinta2, 1.4f * s) { LineJoin = LineJoin.Round })
-                {
-                    g.FillPath(b, eng);
-                    g.DrawPath(pen, eng);
-                }
+                DesenharBotao(g, pal, 1);
                 return;
             }
             // Em repouso: um quarto de arco abraçando a orelha, indicando que ali há algo
@@ -705,6 +748,22 @@ namespace Pulso
                 default: ini = 90; break;
             }
             ArcoNaOrelha(g, pal, orbe, ini);
+        }
+
+        // O botão de configurações, igual nos quatro estilos
+        void DesenharBotao(Graphics g, Paleta pal, float alfa)
+        {
+            float rd = 23.3f * s;
+            using (var b = new SolidBrush(Paleta.Alfa(pal.Pilula, alfa))) g.FillEllipse(b, orbe.X - rd, orbe.Y - rd, 2 * rd, 2 * rd);
+            using (var pen = new Pen(Paleta.Alfa(pal.Borda, alfa), 1 * s)) g.DrawEllipse(pen, orbe.X - rd, orbe.Y - rd, 2 * rd, 2 * rd);
+            // Engrenagem de 21 px no disco de 46,6, cantos arredondados por um traço de 1,4 na mesma cor
+            using (var eng = Engrenagem(orbe, 8.93f * s))
+            using (var b = new SolidBrush(Paleta.Alfa(pal.Tinta2, alfa)))
+            using (var pen = new Pen(Paleta.Alfa(pal.Tinta2, alfa), 1.4f * s) { LineJoin = LineJoin.Round })
+            {
+                g.FillPath(b, eng);
+                g.DrawPath(pen, eng);
+            }
         }
 
         void ArcoNaOrelha(Graphics g, Paleta pal, PointF c, float ini)
@@ -1035,9 +1094,12 @@ namespace Pulso
             // e prenderia o relógio em 60 fps
             foreach (var id in girando.Where(kv => (DateTime.UtcNow - kv.Value).TotalMilliseconds > 950).Select(kv => kv.Key).ToList()) girando.Remove(id);
             int intervalo = 0;
-            if (animando || girando.Count > 0) intervalo = 16;
+            if (animando || girando.Count > 0 || mexendo || Virando) intervalo = 16;
             else if (expansao > 0 && provs.Any(p => p.Atividade == Atividade.Trabalhando)) intervalo = 100;
             else if (expansao > 0 && provs.Any(p => p.Atividade == Atividade.Aguardando)) intervalo = 183;
+            // Recolhida, a Cápsula é só um traço; os outros estilos mostram a atividade ali também
+            else if (estilo != Estilo.Capsula && provs.Any(p => p.Atividade == Atividade.Aguardando)) intervalo = 183;
+            else if (estilo != Estilo.Capsula && estilo != Estilo.Placar && provs.Any(p => p.Atividade == Atividade.Trabalhando)) intervalo = 300;
             if (intervalo == 0) { anim.Stop(); return; }
             if (anim.Interval != intervalo) anim.Interval = intervalo;
             if (!anim.Enabled) anim.Start();
@@ -1049,6 +1111,7 @@ namespace Pulso
 
         int SlotEm(PointF p)
         {
+            if (estilo != Estilo.Capsula) return SlotDoEstilo(p);
             for (int i = 0; i < centros.Length; i++)
             {
                 var c = centros[i];
@@ -1067,7 +1130,7 @@ namespace Pulso
         // Pontinhos de arrastar (2 × 3) ao lado da engrenagem, ao longo da borda, longe da pílula
         PointF GripCentro()
         {
-            float d = 43.2f * s;
+            float d = 43.2f * s * ladoBotao;
             return Vertical ? new PointF(orbe.X, orbe.Y + d) : new PointF(orbe.X + d, orbe.Y);
         }
 
@@ -1085,11 +1148,11 @@ namespace Pulso
             return Config.Atual.Arrastavel && expansao >= 1 && dentro && dx * dx + dy * dy <= r * r;
         }
 
-        void DesenharGrip(Graphics g, Paleta pal)
+        void DesenharGrip(Graphics g, Paleta pal, float alfa)
         {
             var c = GripCentro();
             float d = 6.1f * s * (sobreGrip ? 1.3f : 1), passo = 9.9f * s;
-            using (var b = new SolidBrush(sobreGrip ? pal.Tinta3 : pal.TintaFraca))
+            using (var b = new SolidBrush(Paleta.Alfa(sobreGrip ? pal.Tinta3 : pal.TintaFraca, alfa)))
                 for (int i = -1; i <= 1; i++)
                     for (int j = 0; j < 2; j++)
                     {
@@ -1173,6 +1236,7 @@ namespace Pulso
             if (!expandido) { Animar(true); return; }
             bool orbeAgora = NoOrbe(p), gripAgora = !orbeAgora && NoGrip(p);
             int slot = orbeAgora || gripAgora ? -1 : SlotEm(p);
+            if (AdiarTroca(p, slot)) slot = slotCartao;
             bool mudou = !estava || orbeAgora != sobreOrbe || gripAgora != sobreGrip;
             sobreOrbe = orbeAgora;
             sobreGrip = gripAgora;
@@ -1247,21 +1311,9 @@ namespace Pulso
             cfg.Borda = melhor;
             cfg.Monitor = sc.Primary ? null : sc.DeviceName;
             borda = melhor;
-            float esc = EscalaDe(sc) * (float)cfg.Tamanho;
-            int n = Math.Max(1, slots.Count);
-            float Rr = 38.7f * esc;
-            if (Vertical)
-            {
-                float comp = (36 + n * 70 + (n - 1) * 14 + 2) * esc;
-                float min = wa.Top + Rr + comp / 2, max = wa.Bottom - Rr - comp / 2;
-                cfg.PosicaoNaBorda = max > min ? (p.Y - min) / (max - min) : 0.5;
-            }
-            else
-            {
-                float comp = (36 + n * 44 + (n - 1) * 14 + 2) * esc;
-                float min = wa.Left + Rr + comp / 2, max = wa.Right - Rr - comp / 2;
-                cfg.PosicaoNaBorda = max > min ? (p.X - min) / (max - min) : 0.5;
-            }
+            var m = Medir(cfg.Estilo, Vertical, Math.Max(1, slots.Count), EscalaDe(sc) * (float)cfg.Tamanho);
+            float min = (Vertical ? wa.Top : wa.Left) + m.Margem + m.Comp / 2, max = (Vertical ? wa.Bottom : wa.Right) - m.Margem - m.Comp / 2;
+            cfg.PosicaoNaBorda = max > min ? ((Vertical ? p.Y : p.X) - min) / (max - min) : 0.5;
             Reposicionar();
         }
 
@@ -1271,7 +1323,8 @@ namespace Pulso
             {
                 Estado.Mudou -= Renderizar;
                 if (ganchoPrimeiroPlano != IntPtr.Zero) UnhookWinEvent(ganchoPrimeiroPlano);
-                anim.Dispose(); esconderCartao.Dispose(); recolherTimer.Dispose(); vigia.Dispose(); amostra.Dispose();
+                anim.Dispose(); esconderCartao.Dispose(); recolherTimer.Dispose(); vigia.Dispose(); amostra.Dispose(); trocaDepois.Dispose();
+                SoltarLaminas();
                 sup.Dispose();
                 foreach (var f in fontes.Values) f.Dispose();
             }

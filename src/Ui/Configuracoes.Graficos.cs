@@ -476,20 +476,24 @@ namespace Pulso
             blocos.Add(Tendencia(ate, dados));
             if (!dia) blocos.Add(DiaADia(de, ate, regs, series, indice, dados));
 
-            // Exportar como na Visão geral, mas com os números dos gráficos; no navegador, os mesmos gráficos em SVG
-            var graficos = blocos.ToList();
+            blocos.Add(ExportarGraficos(de, ate, blocos.ToList(), dados));
+            return blocos;
+        }
+
+        // Exportar como na Visão geral, mas com os números dos gráficos; no navegador, os mesmos gráficos em SVG
+        Bloco ExportarGraficos(DateTime de, DateTime ate, List<Bloco> graficos, List<object[]> dados)
+        {
             var cult = Idioma.Cultura;
             string agrupado = new[] { "Provedor", "Modelo", "Projeto" }[relGrupo].T().ToLower(cult);
             string tipo = "Consumo".T() + " · " + "Gráficos".T(), titulo = Relatorio.Titulo(relPeriodo, de, ate, int.MinValue);
             string filtros = (relProvedor != null ? Relatorio.NomeProvedor(relProvedor) : "Todos os provedores".T()) + " · " + "Agrupado por {0}".T(agrupado);
             string nome = "graficos" + Relatorio.NomeArquivo(relPeriodo, de).Substring("consumo".Length) + "-" + new[] { "provedor", "modelo", "projeto" }[relGrupo] + (relProvedor != null ? "-" + relProvedor : "");
-            blocos.Add(BA("Exportar".T(), LegendaRelatorios(), new Exportacao
+            return BA("Exportar".T(), LegendaRelatorios(), new Exportacao
             {
                 Id = "rel-g-exp",
                 Csv = delegate { SalvarCsv(nome, () => Relatorio.CsvGraficos(dados)); },
                 Html = delegate { AbrirHtml(nome, () => PaginaDosBlocos(tipo, titulo, filtros, graficos, null, LegendaRelatorios())); },
-            }));
-            return blocos;
+            });
         }
 
         // Os pontos de cada linha, como linhas da exportação

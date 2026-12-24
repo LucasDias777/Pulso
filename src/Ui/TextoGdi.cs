@@ -19,7 +19,7 @@ namespace Pulso
         static readonly Bitmap medidaBmp = new Bitmap(1, 1, PixelFormat.Format24bppRgb);
         static readonly Graphics medida = Graphics.FromImage(medidaBmp);
 
-        class Pronto { public Bitmap Bmp; }
+        class Pronto { public Bitmap Bmp; public int Base; }
         static readonly Dictionary<string, Pronto> cache = new Dictionary<string, Pronto>();
         static readonly Queue<string> ordem = new Queue<string>();
 
@@ -111,6 +111,85 @@ namespace Pulso
             }
             var r = new Rectangle((int)Math.Round(c.X - p.Bmp.Width / 2f), (int)Math.Round(c.Y - p.Bmp.Height / 2f), p.Bmp.Width, p.Bmp.Height);
             Desenhar(g, p.Bmp, r, alfa);
+        }
+
+        // Número com o "%" menor ao lado, na mesma linha de base e centrado pela tinta (Vidro, Órbita e Placar). c é o meio
+        // dos algarismos; max > 0 encolhe o número para caber. Só a tinta é colada: por perto há arcos, divisórias e o corte
+        // da lâmina, que um retângulo opaco cobriria. fundo é a cor de verdade atrás dele, com que o texto foi misturado. tabular: todos os
+        // algarismos com a mesma largura, como no anel da Cápsula
+        public static void Numero(Graphics g, string numero, string sufixo, string familia, int peso, int largura, float em, float emSufixo, Color cor, Color corSufixo, Color fundo, PointF c, float max, float alfa, bool tabular = true)
+        {
+            if (string.IsNullOrEmpty(numero) || alfa <= 0.01f) return;
+            fundo = Color.FromArgb(255, fundo); cor = Color.FromArgb(255, cor); corSufixo = Color.FromArgb(255, corSufixo);
+            var f = DWrite.Obter(familia, peso, largura);
+            if (f != null && !DWrite.Cobre(f, numero + sufixo)) f = DWrite.Obter("Segoe UI", peso);
+            if (f == null)
+            {
+                using (var reserva = new Font("Segoe UI", Math.Max(1, em * 0.9f), FontStyle.Bold, GraphicsUnit.Pixel)) Centro(g, numero + sufixo, reserva, cor, fundo, c, alfa);
+                return;
+            }
+            float vao = sufixo != null ? emSufixo * 0.12f : 0, larguraSufixo = sufixo != null ? vao + DWrite.Largura(f, emSufixo, sufixo) : 0;
+            if (max > 0)
+            {
+                float cabe = max - larguraSufixo, tem = DWrite.Largura(f, em, numero, tabular);
+                if (tem > cabe && cabe > 0) em = (float)Math.Floor(em * cabe / tem * 4) / 4;
+            }
+            string chave = "N\u0001" + numero + "\u0001" + sufixo + "\u0001" + familia + peso + "|" + largura + "|" + em + "|" + emSufixo + "|" + cor.ToArgb() + "|" + corSufixo.ToArgb() + "|" + fundo.ToArgb() + "|" + tabular + "|" + DWrite.Assinatura;
+            Pronto p;
+            if (!cache.TryGetValue(chave, out p))
+            {
+                p = Compor(f, numero, sufixo, em, emSufixo, vao, cor, corSufixo, fundo, tabular);
+                if (p == null) return;
+                Guardar(chave, p);
+            }
+            // Os algarismos têm 0,714 do corpo: a linha de base fica meia altura deles abaixo do meio
+            Desenhar(g, p.Bmp, new Rectangle((int)Math.Round(c.X - p.Bmp.Width / 2f), (int)Math.Round(c.Y + em * 0.357f) - p.Base, p.Bmp.Width, p.Bmp.Height), alfa);
+        }
+
+        static Pronto Compor(DWrite.Fonte f, string numero, string sufixo, float em, float emSufixo, float vao, Color cor, Color corSufixo, Color fundo, bool tabular)
+        {
+            float k = em / f.Upm, k2 = emSufixo / f.Upm;
+            int alt = (int)Math.Ceiling((f.Ascent + f.Descent) * k) + 2, alt2 = (int)Math.Ceiling((f.Ascent + f.Descent) * k2) + 2;
+            int b1 = (int)Math.Round((alt - (f.Ascent + f.Descent) * k) / 2 + f.Ascent * k), b2 = (int)Math.Round((alt2 - (f.Ascent + f.Descent) * k2) / 2 + f.Ascent * k2);
+            using (var a = DWrite.Desenhar(f, em, numero, cor, fundo, alt, tabular))
+            using (var b = sufixo != null ? DWrite.Desenhar(f, emSufixo, sufixo, corSufixo, fundo, alt2) : null)
+            {
+                if (a == null) return null;
+                // Os bitmaps do DirectWrite têm 1 px de folga à esquerda
+                int x2 = (int)Math.Round(DWrite.Largura(f, em, numero, tabular) + vao), linhaDeBase = b != null ? Math.Max(b1, b2) : b1;
+                int w = b != null ? Math.Max(a.Width, x2 + b.Width) : a.Width, h = linhaDeBase + (b != null ? Math.Max(alt - b1, alt2 - b2) : alt - b1);
+                var px = new int[w * h];
+                Recortar(a, px, w, 0, linhaDeBase - b1, fundo);
+                if (b != null) Recortar(b, px, w, x2, linhaDeBase - b2, fundo);
+                int min = w, maxX = -1;
+                for (int i = 0; i < px.Length; i++) if (px[i] != 0) { min = Math.Min(min, i % w); maxX = Math.Max(maxX, i % w); }
+                if (maxX < min) return null;
+                var bmp = new Bitmap(maxX - min + 1, h, PixelFormat.Format32bppPArgb);
+                var dados = bmp.LockBits(new Rectangle(0, 0, bmp.Width, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
+                for (int y = 0; y < h; y++) Marshal.Copy(px, y * w + min, dados.Scan0 + y * dados.Stride, bmp.Width);
+                bmp.UnlockBits(dados);
+                return new Pronto { Bmp = bmp, Base = linhaDeBase };
+            }
+        }
+
+        // O que é da cor do fundo fica transparente; o resto passa como está
+        static void Recortar(Bitmap de, int[] px, int w, int x0, int y0, Color fundo)
+        {
+            int h = px.Length / w;
+            var dados = de.LockBits(new Rectangle(0, 0, de.Width, de.Height), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+            var linha = new byte[dados.Stride];
+            for (int y = 0; y < de.Height; y++)
+            {
+                if (y + y0 < 0 || y + y0 >= h) continue;
+                Marshal.Copy(dados.Scan0 + y * dados.Stride, linha, 0, dados.Stride);
+                for (int x = 0; x < de.Width && x + x0 < w; x++)
+                {
+                    int o = x * 3;
+                    if (linha[o] == fundo.B && linha[o + 1] == fundo.G && linha[o + 2] == fundo.R) continue;
+                    px[(y + y0) * w + x + x0] = 255 << 24 | linha[o + 2] << 16 | linha[o + 1] << 8 | linha[o];
+                }
+            }
+            de.UnlockBits(dados);
         }
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]

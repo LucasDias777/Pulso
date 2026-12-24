@@ -10,10 +10,12 @@ namespace Pulso
     enum Borda { Direita, Esquerda, Cima, Baixo }
     enum AnelSemanal { Desligado, Dentro, Fora }
     enum Tema { Sistema, Escuro, Claro }
+    enum Estilo { Capsula, Vidro, Orbita, Placar }
 
     // Preferências em %APPDATA%\Pulso\config.json. Nada de credencial aqui.
     class Config
     {
+        public Estilo Estilo = Estilo.Capsula;   // o desenho da cápsula (NotchJanela.Estilos.cs); só a forma muda
         public Mostrar Mostrar = Mostrar.Sempre;
         public Borda Borda = Borda.Direita;
         public Dictionary<string, double> Posicao = new Dictionary<string, double>(); // fração 0..1 ao longo de cada borda
@@ -66,6 +68,7 @@ namespace Pulso
                 if (File.Exists(Caminhos.Config))
                 {
                     var o = Json.Parse(File.ReadAllText(Caminhos.Config));
+                    c.Estilo = Enum<Estilo>(Json.Str(o, "estilo"), c.Estilo);
                     c.Mostrar = Enum<Mostrar>(Json.Str(o, "mostrar"), c.Mostrar);
                     c.Borda = Enum<Borda>(Json.Str(o, "borda"), c.Borda);
                     var pos = Json.Obj(o, "posicao");
@@ -134,6 +137,7 @@ namespace Pulso
                 foreach (var kv in Posicao) pos[kv.Key] = kv.Value;
                 var o = new Dictionary<string, object>
                 {
+                    { "estilo", Estilo.ToString() },
                     { "mostrar", Mostrar.ToString() },
                     { "borda", Borda.ToString() },
                     { "posicao", pos },

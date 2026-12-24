@@ -11,6 +11,7 @@ namespace Pulso
         public Color Folga, Atencao, Critico;
         public Color Tinta, Tinta2, Tinta3, Tinta4, TintaFraca;
         public Color Botao, BotaoLinha, Hover;
+        public Color Realce, Lamina, Corte;   // Vidro, Órbita e Placar: provedor sob o cursor, metade de baixo da lâmina e a dobra dela
 
         public static readonly Paleta Escura = new Paleta
         {
@@ -20,6 +21,7 @@ namespace Pulso
             Folga = Hex("#00FF88"), Atencao = Hex("#F2FF00"), Critico = Hex("#FF3F00"),
             Tinta = Hex("#ffffff"), Tinta2 = Hex("#e8e8ea"), Tinta3 = Hex("#c8c8c8"), Tinta4 = Hex("#b0b0b3"), TintaFraca = Hex("#808080"),
             Botao = Hex("#252525"), BotaoLinha = Hex("#555555"), Hover = Hex("#383838"),
+            Realce = Hex("#1b1b1b"), Lamina = Hex("#1f1f1f"), Corte = Hex("#000000"),
         };
 
         public static readonly Paleta Clara = new Paleta
@@ -30,6 +32,7 @@ namespace Pulso
             Folga = Hex("#00A356"), Atencao = Hex("#B08800"), Critico = Hex("#FF3F00"),
             Tinta = Hex("#1d1d1f"), Tinta2 = Hex("#1d1d1f"), Tinta3 = Hex("#3c3c43"), Tinta4 = Hex("#4a4a4f"), TintaFraca = Hex("#6b6b6b"),
             Botao = Hex("#ffffff"), BotaoLinha = Hex("#c6c6cc"), Hover = Hex("#f0f0f2"),
+            Realce = Hex("#e9e9ee"), Lamina = Hex("#e6e6ea"), Corte = Hex("#c9c9cf"),
         };
 
         public static Paleta Atual

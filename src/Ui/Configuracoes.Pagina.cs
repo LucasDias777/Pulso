@@ -262,7 +262,8 @@ namespace Pulso
                 const float topo = 6, plot = 150, base_ = topo + plot, alto = base_ + 22;
                 double teto = Curvas.Teto(maior);
                 Html.Append("<svg class=\"fig\" viewBox=\"0 0 ").Append(F(W)).Append(' ').Append(F(alto)).Append("\" role=\"img\">");
-                float x0 = Grade(W, topo, plot, teto, curto);
+                // Sem nada no período, só os fios: os três valores do eixo seriam o mesmo zero
+                float x0 = Grade(W, topo, plot, teto, maior > 0 ? curto : v => "");
                 float vaga = (W - x0) / Math.Max(1, n), larg = Math.Max(2, Math.Min(vaga * g.Ocupacao, 24));
                 for (int i = 0; i < n; i++)
                 {
